@@ -50,3 +50,7 @@ The data in `web/data` is a snapshot. A local server that refreshes the feeds on
 - Stars and constellation lines: Hipparcos, via d3-celestial
 - Earth day, night, normal and specular maps: from the three.js examples
 - Libraries: three.js (MIT), satellite.js (MIT)
+
+## License
+
+MIT. Third-party data, imagery and textures keep their own terms; see the credits above.
