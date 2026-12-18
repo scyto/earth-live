@@ -80,6 +80,10 @@ input[type=text]{width:190px;font-size:16px;border-radius:999px}
 body.display #tl,body.display #tr,body.display #bot,body.display #tour,body.display #probe{display:none!important}
 body.display canvas{cursor:none}
 body.display .tag{font-size:20px}body.display .tag em{font-size:15px}
+body.light{background:#fff}body.light #load{background:#fff}
+body.light .tag{text-shadow:none}body.light .tag b,body.light .tag em{color:#1a2233!important}
+body.light #floor{display:block}
+#floor{display:none;position:fixed;left:50%;width:52vw;height:6vh;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(0,0,0,.42),rgba(0,0,0,.18) 55%,rgba(0,0,0,0));pointer-events:none}
 @media(max-width:900px){#tr{display:none}#tr.open{display:grid;top:auto;bottom:150px;max-height:50vh}#more{display:inline-flex}#tour{display:none!important}}
 @media(max-width:600px){#tl{width:auto;right:20px}#clocksCard,#sunCard{display:none}#clk{font-size:36px}input[type=text]{width:150px}#bot{bottom:8px;padding:8px}button{padding:0 10px;font-size:12px}#foot{display:none}}
 @media(prefers-reduced-motion:reduce){.live i{animation:none}}
@@ -87,6 +91,7 @@ body.display .tag{font-size:20px}body.display .tag em{font-size:15px}
 </head>
 <body>
 <div id="load"><div><p id="lt">Fetching the planet…</p><div id="bar"><i></i></div></div></div>
+<div id="floor"></div>
 <div id="labels"></div>
 <div id="probe" class="panel num"></div>
 

@@ -72,7 +72,11 @@ const QS = new URLSearchParams(location.search), qnum = (k, d) => QS.has(k) ? +Q
 // Display mode (?display): the picture for a Hololuminescent Display or any second screen. Globe only on a
 // solid black background, no panels. It follows a normal page open in another window, which acts as the console.
 const DISPLAY = QS.has('display');
+// A Hololuminescent Display blends the picture over its lit box like a multiply layer: white is invisible and
+// lets the box show, dark pixels block it. So display mode draws on white by default (?bg=black for other screens).
+const LIGHT = DISPLAY && QS.get('bg') !== 'black';
 if (DISPLAY) document.body.classList.add('display');
+if (LIGHT) { document.body.classList.add('light'); renderer.setClearColor(QS.get('bg') ? '#' + QS.get('bg').replace(/[^0-9a-f]/gi, '') : 0xffffff, 1); }
 const root = new THREE.Group(); scene.add(root);
 const vcam = HOLO ? new THREE.PerspectiveCamera() : camera;
 const HOLO_DIST = 4.6;                       // virtual-camera distance at which the globe is at its base size
@@ -206,24 +210,26 @@ const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.005, 160, 80), cloudMat
 spin.add(clouds);
 
 const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.05, 128, 64), new THREE.ShaderMaterial({
-  uniforms: { sun: U.sun }, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { sun: U.sun, light: { value: 0 } }, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `varying vec3 vN, vP; void main(){ vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform vec3 sun; varying vec3 vN, vP;
+  fragmentShader: `uniform vec3 sun; uniform float light; varying vec3 vN, vP;
     void main(){
       vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
       float f = clamp(-dot(N, V), 0., 1.);
       float g = pow(clamp(f/0.31, 0., 1.), 3.2)*(1. - smoothstep(0.31, 0.5, f));
       float mu = dot(N, normalize(sun));
       vec3 col = mix(vec3(1.0,0.35,0.1), vec3(0.3,0.6,1.0), smoothstep(-0.1, 0.4, mu));
-      gl_FragColor = vec4(col*g*smoothstep(-0.35, 0.25, mu)*1.7, 1.);
+      float a = g*smoothstep(-0.35, 0.25, mu);
+      gl_FragColor = light > 0.5 ? vec4(col*0.9, clamp(a*1.1, 0., 1.)) : vec4(col*a*1.7, 1.);   // on white: a blue tint, not added light
     }`
 }));
 root.add(atmo);
+if (LIGHT) { atmo.material.blending = THREE.NormalBlending; atmo.material.uniforms.light.value = 1; }
 
 // ---------------------------------------------------------------- sky: sun, moon, stars
 function glowTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); const g = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, s]) => g.addColorStop(o, s)); x.fillStyle = g; x.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([[0, '#fff'], [0.05, '#fff8e8'], [0.16, 'rgba(255,205,140,.4)'], [1, 'rgba(255,150,70,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 3, 3) }));
-sunSprite.scale.setScalar(HOLO ? 0.55 : 60); root.add(sunSprite);
+sunSprite.scale.setScalar(HOLO ? 0.55 : 60); if (LIGHT) sunSprite.visible = false;   // added light can't show on white root.add(sunSprite);
 const moonLight = new THREE.DirectionalLight(0xffffff, 2.2); root.add(moonLight);
 const moon = new THREE.Mesh(new THREE.SphereGeometry(1737 / RE, 48, 24), new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 1 }));
 root.add(moon);
@@ -263,7 +269,7 @@ let constel = null;
 // ---------------------------------------------------------------- satellites
 const satU = { sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 } };
 let satPts = null, satNames = [], satKinds = [], issIdx = -1, issInfo = null, satBusy = false, satN = 0;
-const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd479, transparent: true, opacity: 0.45 }));
+const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: LIGHT ? 0xc76a00 : 0xffd479, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
 issRing.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
 root.add(issRing);
 const worker = new Worker('sat-worker.js');
@@ -276,7 +282,7 @@ worker.onmessage = e => {
     g.setAttribute('kind', new THREE.BufferAttribute(new Float32Array(m.kinds), 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 8);
     satPts = new THREE.Points(g, new THREE.ShaderMaterial({
-      uniforms: satU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: satU, transparent: true, depthWrite: false, blending: LIGHT ? THREE.NormalBlending : THREE.AdditiveBlending,
       vertexShader: `attribute float kind; uniform vec3 sun; uniform float px, squash, rs; varying vec3 vC; varying float vA;
         void main(){
           if (dot(position, position) < 0.5) { gl_Position = vec4(2.,2.,2.,1.); return; }
@@ -290,7 +296,7 @@ worker.onmessage = e => {
           gl_Position = projectionMatrix*viewMatrix*w;
           gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px*(1. + squash*0.6);
         }`,
-      fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = vec4(vC*vA*(1. - r), 1.); }`
+      fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = ${LIGHT ? 'vec4(mix(vec3(.12,.3,.75), vC*.6, .35), clamp(vA*1.6, 0., .9)*(1. - r))' : 'vec4(vC*vA*(1. - r), 1.)'}; }`
     }));
     spin.add(satPts);
     const counts = [0, 0, 0, 0, 0]; satKinds.forEach(k => counts[k]++);
@@ -724,6 +730,7 @@ function frameDisplay() {
   const aspect = innerWidth / innerHeight, fill = qnum('fill', 0.72);          // share of the short side the globe covers at the home distance
   const globeTan = Math.tan(Math.asin(1 / HOLO_DIST)), halfV = Math.tan(16 * D2R);
   camera.zoom = qnum('zoom', Math.min(aspect, 1) * halfV * fill / globeTan);
+  if (LIGHT) { const f = $('floor'); f.style.top = (qnum('floor', 0.9) * 100) + '%'; if (QS.get('shadow') === '0') f.style.display = 'none'; }   // soft shadow on the box floor
   const y = qnum('y', 0);                                                       // move the globe up (+) or down (-), as a share of the height
   if (y) camera.setViewOffset(innerWidth, innerHeight, 0, y * innerHeight, innerWidth, innerHeight); else camera.clearViewOffset();
   camera.updateProjectionMatrix();
@@ -769,7 +776,7 @@ placeScene();
 frameDisplay();
 { // opening shot: two thirds on the night side, the lit crescent toward the sun
   const s = U.sun.value.clone(), side = new THREE.Vector3(0, 1, 0).cross(s).normalize();
-  const ang = location.hash === '#sunside' ? 25 : 118;
+  const ang = location.hash === '#sunside' ? 25 : DISPLAY ? 40 : 118;   // displays open on the sunlit side
   const dir = s.clone().multiplyScalar(Math.cos(ang * D2R)).add(side.multiplyScalar(Math.sin(ang * D2R))).normalize();
   dir.y += 0.28; vcam.position.copy(dir.normalize().multiplyScalar(4.6)); vcam.lookAt(0, 0, 0);
   if (location.hash === '#aurora') { vcam.position.copy(llv(55, 60).applyMatrix4(spin.matrixWorld).multiplyScalar(3.4)); vcam.lookAt(0, 0, 0); }
@@ -838,5 +845,5 @@ renderer.setAnimationLoop(() => {
   if ((frame++ % 10) === 0) hud();
   drawLabels();
   if ((frame & 1) === 0) updateProbe();
-  if (renderer.xr.isPresenting) renderer.render(scene, camera); else composer.render();   // post-processing can't run inside an XR session
+  if (renderer.xr.isPresenting || LIGHT) renderer.render(scene, camera); else composer.render();   // post-processing can't run inside an XR session
 });

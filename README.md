@@ -29,16 +29,17 @@ Then open http://localhost:8000 in Chrome, Edge or Firefox.
 
 ## Display mode (Looking Glass HLD, or any second screen)
 
-`?display` shows the globe alone on a solid black background, framed for the screen it is on. It suits a
-Looking Glass Hololuminescent Display (HLD), which is a normal extended monitor whose optics make a centred
-subject on a solid background appear to float.
+`?display` shows the globe alone, framed for the screen it is on, with a soft shadow beneath it. It is made for a
+Looking Glass Hololuminescent Display (HLD), which is a normal extended monitor that blends the picture over its lit
+box like a multiply layer: white is invisible and lets the box show through, dark pixels block it. So the background
+is white by default. Use `?display&bg=black` on an ordinary screen.
 
 1. Serve `web/` as above. Open http://localhost:8000/?display, drag the window to the display and double-click it to go full screen.
 2. Open http://localhost:8000/ on your main screen. That page is the console: turning, zooming, time, layers, the tour and city lights all carry over to the display.
 
 With no console open, the display turns slowly by itself.
 
-Framing from the address bar: `?display&fill=0.72` (globe size), `&y=0.05` (move up or down), `&stars` (show the star field).
+Framing from the address bar: `?display&fill=0.72` (globe size), `&y=0.05` (move up or down), `&floor=0.9` (shadow height), `&shadow=0` (no shadow), `&bg=f4f4f4` (background colour).
 
 ## Looking Glass light field hologram (experimental, untested)
 
