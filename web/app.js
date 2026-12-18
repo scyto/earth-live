@@ -237,7 +237,17 @@ root.add(moon);
 
 const starGroup = new THREE.Group(); root.add(starGroup);
 if (DISPLAY && !QS.has('stars')) starGroup.visible = false;   // these displays want a solid background
-if (HOLO) starGroup.scale.setScalar(1.5 / 900);   // a shallow backdrop just behind the globe, inside the display's sharp range
+// In the hologram the stars are a flat backdrop: each one is projected along its direction onto a plane behind the globe,
+// so the whole sky sits at one depth (stars are effectively at infinity) instead of wrapping around the globe as a shell.
+const starU = { px: { value: DPR }, plane: { value: HOLO ? 1.5 : 0 } };
+const STAR_PROJ = `uniform float plane; varying float vK;
+  vec4 starPos(vec3 p){
+    vK = 1.;
+    if (plane <= 0.) return projectionMatrix*modelViewMatrix*vec4(p,1.);
+    vec3 d = normalize(mat3(modelMatrix)*p);          // direction in the display's frame, viewer on +z
+    if (d.z > -0.08) { vK = 0.; d.z = -0.08; }        // not behind the globe: dropped
+    return projectionMatrix*viewMatrix*vec4(d.xy*(plane*0.6/-d.z), -plane, 1.);   // 0.6 packs a wider patch of sky into the frame
+  }`;
 function buildStars(arr, lines) {
   const n = arr.length / 4, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mag = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -250,18 +260,27 @@ function buildStars(arr, lines) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('mag', new THREE.BufferAttribute(mag, 1));
   starGroup.add(new THREE.Points(g, new THREE.ShaderMaterial({
-    uniforms: { px: { value: DPR } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: starU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `attribute float mag; attribute vec3 color; uniform float px; varying vec3 vC; varying float vA;
-      void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); gl_Position = projectionMatrix*mv;
+      ${STAR_PROJ}
+      void main(){ gl_Position = starPos(position);
         float b = pow(10., -0.4*(mag - 1.0)); gl_PointSize = clamp(1.2 + 2.4*sqrt(b), 1.0, 5.5)*px;
         vA = clamp(b*1.4 + 0.12, 0.12, 2.2); vC = color; }`,
-    fragmentShader: `varying vec3 vC; varying float vA;
-      void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = vec4(vC*vA*exp(-r*3.), 1.); }`
+    fragmentShader: `varying vec3 vC; varying float vA, vK;
+      void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1. || vK < .999) discard; gl_FragColor = vec4(vC*vA*exp(-r*3.), 1.); }`
   })));
   const lp = [];
   lines.forEach(seg => { for (let i = 0; i < seg.length - 1; i++) { const a = seg[i], b = seg[i + 1]; lp.push(...radec(a[0] * D2R, a[1] * D2R, 880).toArray(), ...radec(b[0] * D2R, b[1] * D2R, 880).toArray()); } });
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
-  constel = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5d7fa8, transparent: true, opacity: 0.22, depthWrite: false }));
+  constel = new THREE.LineSegments(lg, new THREE.ShaderMaterial({
+    uniforms: starU, transparent: true, depthWrite: false,
+    vertexShader: `${STAR_PROJ}
+      void main(){ gl_Position = starPos(position); }`,
+    fragmentShader: `varying float vK; void main(){ if (vK < .999) discard; gl_FragColor = vec4(0.365, 0.498, 0.659, 0.22);
+      #include <colorspace_fragment>
+    }`
+  }));
+  constel.frustumCulled = false;
   starGroup.add(constel);
   return n;
 }
@@ -717,7 +736,7 @@ if (HOLO) {
       ['exp', 'Exposure', 0.3, 1.5, 0.01, renderer.toneMappingExposure, v => renderer.toneMappingExposure = v, 'Overall brightness.'],
       ['sat', 'Satellite brightness', 0, 1, 0.01, num('sat', satU.sdim.value), v => satU.sdim.value = v, '0 hides the satellites.'],
       ['pull', 'Satellite pull-in', 0, 12, 0.1, num('pull', satU.pull.value), v => satU.pull.value = v, 'Higher keeps high orbits closer to the globe. 0 is true scale.'],
-      ['stars', 'Star distance', 1.1, 4, 0.05, num('stars', 1.5), v => starGroup.scale.setScalar(v / 900), 'How far behind the globe the stars sit.']
+      ['stars', 'Star backdrop depth', 1.1, 6, 0.05, num('stars', 1.5), v => starU.plane.value = v, 'The stars are a flat backdrop. This is how far behind the globe centre it sits.']
     ];
     const panel = document.createElement('div'); panel.id = 'tune';
     const head = document.createElement('div'); head.className = 'th'; head.textContent = 'Hologram tuning'; head.title = 'Click to fold away'; panel.appendChild(head);
