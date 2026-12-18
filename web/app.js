@@ -68,6 +68,11 @@ const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.01, 2
 // Hologram mode (?holo): the Looking Glass library owns the real camera, so drag, zoom, tour and
 // fly-to drive a virtual camera instead, and the whole scene (root) is turned and scaled to match.
 const HOLO = new URLSearchParams(location.search).has('holo');
+const QS = new URLSearchParams(location.search), qnum = (k, d) => QS.has(k) ? +QS.get(k) : d;
+// Display mode (?display): the picture for a Hololuminescent Display or any second screen. Globe only on a
+// solid black background, no panels. It follows a normal page open in another window, which acts as the console.
+const DISPLAY = QS.has('display');
+if (DISPLAY) document.body.classList.add('display');
 const root = new THREE.Group(); scene.add(root);
 const vcam = HOLO ? new THREE.PerspectiveCamera() : camera;
 const HOLO_DIST = 4.6;                       // virtual-camera distance at which the globe is at its base size
@@ -224,6 +229,7 @@ const moon = new THREE.Mesh(new THREE.SphereGeometry(1737 / RE, 48, 24), new THR
 root.add(moon);
 
 const starGroup = new THREE.Group(); root.add(starGroup);
+if (DISPLAY && !QS.has('stars')) starGroup.visible = false;   // these displays want a solid background
 if (HOLO) starGroup.scale.setScalar(1.9 / 900);   // a shallow backdrop just behind the globe, inside the display's sharp range
 function buildStars(arr, lines) {
   const n = arr.length / 4, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mag = new Float32Array(n);
@@ -712,8 +718,35 @@ if (HOLO) {
   }).catch(err => { console.error('Looking Glass library failed to load', err); });
 }
 
+// ---------------------------------------------------------------- display mode framing + console link
+function frameDisplay() {
+  if (!DISPLAY) return;
+  const aspect = innerWidth / innerHeight, fill = qnum('fill', 0.72);          // share of the short side the globe covers at the home distance
+  const globeTan = Math.tan(Math.asin(1 / HOLO_DIST)), halfV = Math.tan(16 * D2R);
+  camera.zoom = qnum('zoom', Math.min(aspect, 1) * halfV * fill / globeTan);
+  const y = qnum('y', 0);                                                       // move the globe up (+) or down (-), as a share of the height
+  if (y) camera.setViewOffset(innerWidth, innerHeight, 0, y * innerHeight, innerWidth, innerHeight); else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
+if (DISPLAY) addEventListener('dblclick', () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); });
+const link = 'BroadcastChannel' in self ? new BroadcastChannel('earth-live') : null;
+let linkAt = -1e9;
+if (link && DISPLAY) link.onmessage = e => {
+  const m = e.data; if (!m || !m.p) return;
+  linkAt = performance.now();
+  vcam.position.fromArray(m.p); vcam.lookAt(0, 0, 0);
+  sim = m.sim; speed = m.speed;
+  for (const [k, , , fn] of LAYERS) if (k in m.layers && layerOn[k] !== m.layers[k]) { layerOn[k] = m.layers[k]; if (k !== 'stars' || QS.has('stars')) fn(m.layers[k]); }
+  for (const c of m.lit) if (!lit.some(x => x.n === c.n)) { lit.push(c); addCity(c, false); }
+};
+function sendLink() {
+  if (!link || DISPLAY) return;
+  const layers = {}; for (const [k] of LAYERS) layers[k] = layerOn[k] !== false;
+  link.postMessage({ p: vcam.position.toArray(), sim, speed, layers, lit });
+}
+
 // ---------------------------------------------------------------- resize
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); } });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); frameDisplay(); if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); } });
 
 // ---------------------------------------------------------------- boot
 function placeScene() {
@@ -733,6 +766,7 @@ addLabel('q', () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 86
 
 if (HOLO) moon.scale.setScalar(0.35);
 placeScene();
+frameDisplay();
 { // opening shot: two thirds on the night side, the lit crescent toward the sun
   const s = U.sun.value.clone(), side = new THREE.Vector3(0, 1, 0).cross(s).normalize();
   const ang = location.hash === '#sunside' ? 25 : 118;
@@ -770,6 +804,7 @@ let live = null;
 const clock = new THREE.Clock(); let frame = 0, idleT = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1), now = performance.now();
+  const linked = DISPLAY && now - linkAt < 3000;   // a console page is driving this display
   sim += dt * 1000 * speed;
   U.time.value += dt;
   if (live) U.wT.value = (sim - Date.parse(live.fetched)) / 36e5;
@@ -798,7 +833,8 @@ renderer.setAnimationLoop(() => {
   }
   stepFlight(now);
   controls.autoRotate = !reduce && !tourOn && now - lastTouch > 20000; controls.autoRotateSpeed = 0.17; // one calm turn every ~6 minutes when idle
-  if (!flight && !(tourOn && follow)) controls.update();
+  if (!flight && !(tourOn && follow) && !linked) controls.update();
+  sendLink();
   if ((frame++ % 10) === 0) hud();
   drawLabels();
   if ((frame & 1) === 0) updateProbe();

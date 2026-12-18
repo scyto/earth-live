@@ -27,7 +27,23 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000 in Chrome, Edge or Firefox.
 
-## Looking Glass hologram (experimental)
+## Display mode (Looking Glass HLD, or any second screen)
+
+`?display` shows the globe alone on a solid black background, framed for the screen it is on. It suits a
+Looking Glass Hololuminescent Display (HLD), which is a normal extended monitor whose optics make a centred
+subject on a solid background appear to float.
+
+1. Serve `web/` as above. Open http://localhost:8000/?display, drag the window to the display and double-click it to go full screen.
+2. Open http://localhost:8000/ on your main screen. That page is the console: turning, zooming, time, layers, the tour and city lights all carry over to the display.
+
+With no console open, the display turns slowly by itself.
+
+Framing from the address bar: `?display&fill=0.72` (globe size), `&y=0.05` (move up or down), `&stars` (show the star field).
+
+## Looking Glass light field hologram (experimental, untested)
+
+This mode is for Looking Glass light field displays (Go, Portrait, 16", 27", 32", 65" spatial displays), not the HLD. It has not been tried on real hardware.
+
 
 Needs a Looking Glass display, [Looking Glass Bridge](https://look.glass/bridge) running, and Chrome, Edge or Firefox in a normal (not full screen) window.
 
