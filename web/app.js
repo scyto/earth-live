@@ -229,7 +229,8 @@ if (LIGHT) { atmo.material.blending = THREE.NormalBlending; atmo.material.unifor
 // ---------------------------------------------------------------- sky: sun, moon, stars
 function glowTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); const g = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, s]) => g.addColorStop(o, s)); x.fillStyle = g; x.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([[0, '#fff'], [0.05, '#fff8e8'], [0.16, 'rgba(255,205,140,.4)'], [1, 'rgba(255,150,70,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 3, 3) }));
-sunSprite.scale.setScalar(HOLO ? 0.55 : 60); if (LIGHT) sunSprite.visible = false;   // added light can't show on white root.add(sunSprite);
+sunSprite.scale.setScalar(HOLO ? 0.55 : 60); root.add(sunSprite);
+if (LIGHT) sunSprite.visible = false;   // added light can't show on white
 const moonLight = new THREE.DirectionalLight(0xffffff, 2.2); root.add(moonLight);
 const moon = new THREE.Mesh(new THREE.SphereGeometry(1737 / RE, 48, 24), new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 1 }));
 root.add(moon);
