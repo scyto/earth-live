@@ -237,7 +237,7 @@ root.add(moon);
 
 const starGroup = new THREE.Group(); root.add(starGroup);
 if (DISPLAY && !QS.has('stars')) starGroup.visible = false;   // these displays want a solid background
-if (HOLO) starGroup.scale.setScalar(1.9 / 900);   // a shallow backdrop just behind the globe, inside the display's sharp range
+if (HOLO) starGroup.scale.setScalar(1.5 / 900);   // a shallow backdrop just behind the globe, inside the display's sharp range
 function buildStars(arr, lines) {
   const n = arr.length / 4, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mag = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -288,14 +288,14 @@ worker.onmessage = e => {
         void main(){
           if (dot(position, position) < 0.5) { gl_Position = vec4(2.,2.,2.,1.); return; }
           vec3 p = position;
-          if (squash > 0.5) { float r = length(p), h = r - 1.; p *= (1. + h/(1. + h*1.5))/r; }   // high orbits pulled in to fit the display's depth
+          if (squash > 0.5) { float r = length(p), h = r - 1.; p *= (1. + h/(1. + h*4.))/r; }   // high orbits pulled in to fit the display's depth
           vec4 w = modelMatrix*vec4(p,1.);
           float d = dot(w.xyz, sun); float perp = length(w.xyz - d*sun);
           float lit = (d > 0. || perp > rs) ? 1. : 0.12;
           vC = kind < .5 ? vec3(.95,.97,1.) : kind < 1.5 ? vec3(.55,.7,1.) : kind < 2.5 ? vec3(.8,.6,1.) : kind < 3.5 ? vec3(1.,.84,.45) : vec3(.5,1.,.85);
-          vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45);
+          vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45)*(1. - squash*0.55);   // dimmer in the hologram, where thousands of out-of-focus dots turn into haze
           gl_Position = projectionMatrix*viewMatrix*w;
-          gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px*(1. + squash*0.6);
+          gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px;
         }`,
       fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = ${LIGHT ? 'vec4(mix(vec3(.12,.3,.75), vC*.6, .35), clamp(vA*1.6, 0., .9)*(1. - r))' : 'vec4(vC*vA*(1. - r), 1.)'}; }`
     }));
@@ -702,10 +702,12 @@ if (HOLO) {
   camera.position.set(0, 0, HOLO_DIST); camera.lookAt(0, 0, 0);   // flat preview until the hologram starts
   import('./lib/lookingglass/webxr.js').then(lg => {
     const cfg = lg.LookingGlassConfig, q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d;
-    cfg.targetX = 0; cfg.targetY = 0; cfg.targetZ = 0;
+    cfg.targetX = 0; cfg.targetY = 0;
+    cfg.targetZ = num('focus', 0.55);                 // focal plane sits near the front face of the globe, so the side facing the viewer is the sharpest
     cfg.targetDiam = num('diam', 4.4);                // frame height at the focal plane; the globe is 2 units across
     cfg.fovy = num('fov', 14) * D2R;
-    cfg.depthiness = num('depth', 1.25);
+    cfg.depthiness = num('depth', 0.7);                // gentle depth keeps the whole globe inside the display's sharp range
+    renderer.toneMappingExposure = num('exp', 0.85);
     // view count and quilt size are left to the library, which picks them from the connected display's serial
     new lg.LookingGlassWebXRPolyfill();
     window.lookingGlassConfig = cfg;                  // for tuning from the console
