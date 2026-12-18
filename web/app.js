@@ -65,7 +65,13 @@ document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.01, 2000);
-const controls = new OrbitControls(camera, renderer.domElement);
+// Hologram mode (?holo): the Looking Glass library owns the real camera, so drag, zoom, tour and
+// fly-to drive a virtual camera instead, and the whole scene (root) is turned and scaled to match.
+const HOLO = new URLSearchParams(location.search).has('holo');
+const root = new THREE.Group(); scene.add(root);
+const vcam = HOLO ? new THREE.PerspectiveCamera() : camera;
+const HOLO_DIST = 4.6;                       // virtual-camera distance at which the globe is at its base size
+const controls = new OrbitControls(vcam, renderer.domElement);
 Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, minDistance: 1.18, maxDistance: 14, enablePan: false, rotateSpeed: 0.45, zoomSpeed: 0.7 });
 
 const composer = new EffectComposer(renderer);
@@ -98,7 +104,7 @@ const T = { day: tex('earth_atmos_2048.jpg', 1), night: tex('earth_lights_2048.j
 const texReady = new Promise(r => { mgr.onLoad = r; });
 
 // ---------------------------------------------------------------- earth
-const spin = new THREE.Group(); scene.add(spin); // Earth-fixed frame, rotated by sidereal time
+const spin = new THREE.Group(); root.add(spin); // Earth-fixed frame, rotated by sidereal time
 const U = { sun: { value: new THREE.Vector3(1, 0, 0) }, cOn: { value: 1 }, time: { value: 0 }, wT: { value: 0 }, wOn: { value: 1 }, hasWind: { value: 0 }, wind: { value: null } };
 // Simulated cloud motion: a flow map built from the average wind belts (easterly trades,
 // mid-latitude westerlies, polar easterlies) plus slow eddies, applied to the real cloud photo.
@@ -207,17 +213,18 @@ const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.05, 128, 64), new THREE.S
       gl_FragColor = vec4(col*g*smoothstep(-0.35, 0.25, mu)*1.7, 1.);
     }`
 }));
-scene.add(atmo);
+root.add(atmo);
 
 // ---------------------------------------------------------------- sky: sun, moon, stars
 function glowTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); const g = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, s]) => g.addColorStop(o, s)); x.fillStyle = g; x.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([[0, '#fff'], [0.05, '#fff8e8'], [0.16, 'rgba(255,205,140,.4)'], [1, 'rgba(255,150,70,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 3, 3) }));
-sunSprite.scale.setScalar(60); scene.add(sunSprite);
-const moonLight = new THREE.DirectionalLight(0xffffff, 2.2); scene.add(moonLight);
+sunSprite.scale.setScalar(HOLO ? 0.55 : 60); root.add(sunSprite);
+const moonLight = new THREE.DirectionalLight(0xffffff, 2.2); root.add(moonLight);
 const moon = new THREE.Mesh(new THREE.SphereGeometry(1737 / RE, 48, 24), new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 1 }));
-scene.add(moon);
+root.add(moon);
 
-const starGroup = new THREE.Group(); scene.add(starGroup);
+const starGroup = new THREE.Group(); root.add(starGroup);
+if (HOLO) starGroup.scale.setScalar(1.9 / 900);   // a shallow backdrop just behind the globe, inside the display's sharp range
 function buildStars(arr, lines) {
   const n = arr.length / 4, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mag = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -248,11 +255,11 @@ function buildStars(arr, lines) {
 let constel = null;
 
 // ---------------------------------------------------------------- satellites
-const satU = { sun: U.sun, px: { value: DPR } };
+const satU = { sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 } };
 let satPts = null, satNames = [], satKinds = [], issIdx = -1, issInfo = null, satBusy = false, satN = 0;
 const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd479, transparent: true, opacity: 0.45 }));
 issRing.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
-scene.add(issRing);
+root.add(issRing);
 const worker = new Worker('sat-worker.js');
 worker.onmessage = e => {
   const m = e.data;
@@ -264,16 +271,18 @@ worker.onmessage = e => {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 8);
     satPts = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: satU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: `attribute float kind; uniform vec3 sun; uniform float px; varying vec3 vC; varying float vA;
+      vertexShader: `attribute float kind; uniform vec3 sun; uniform float px, squash, rs; varying vec3 vC; varying float vA;
         void main(){
           if (dot(position, position) < 0.5) { gl_Position = vec4(2.,2.,2.,1.); return; }
-          vec4 w = modelMatrix*vec4(position,1.);
+          vec3 p = position;
+          if (squash > 0.5) { float r = length(p), h = r - 1.; p *= (1. + h/(1. + h*1.5))/r; }   // high orbits pulled in to fit the display's depth
+          vec4 w = modelMatrix*vec4(p,1.);
           float d = dot(w.xyz, sun); float perp = length(w.xyz - d*sun);
-          float lit = (d > 0. || perp > 1.0) ? 1. : 0.12;
+          float lit = (d > 0. || perp > rs) ? 1. : 0.12;
           vC = kind < .5 ? vec3(.95,.97,1.) : kind < 1.5 ? vec3(.55,.7,1.) : kind < 2.5 ? vec3(.8,.6,1.) : kind < 3.5 ? vec3(1.,.84,.45) : vec3(.5,1.,.85);
           vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45);
           gl_Position = projectionMatrix*viewMatrix*w;
-          gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px;
+          gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px*(1. + squash*0.6);
         }`,
       fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = vec4(vC*vA*(1. - r), 1.); }`
     }));
@@ -461,7 +470,7 @@ function addLabel(cls, pos, html, surface) {
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 function occluded(p) { // is world point p hidden by the Earth from the camera?
   const c = camera.position, d = tmp2.subVectors(p, c), len = d.length(); d.divideScalar(len);
-  const b = c.dot(d), cc = c.lengthSq() - 0.998; const disc = b * b - cc; if (disc < 0) return false;
+  const b = c.dot(d), cc = c.lengthSq() - 0.998 * root.scale.x * root.scale.x; const disc = b * b - cc; if (disc < 0) return false;
   const t = -b - Math.sqrt(disc); return t > 0 && t < len - 1e-3;
 }
 function drawLabels() {
@@ -510,22 +519,23 @@ $('more').addEventListener('click', () => { const o = $('tr').classList.toggle('
 // ---------------------------------------------------------------- camera flights + tour
 let flight = null, tourOn = false, tourIdx = -1, tourUntil = 0, follow = null;
 function flyTo(getDir, dist = 2.4, dur = 3.2, onDone) {
-  const from = camera.position.clone();
+  const from = vcam.position.clone();
   flight = { getDir, from, dist, t0: performance.now(), dur: reduce ? 0.01 : dur, onDone };
   controls.enabled = false;
 }
 function stepFlight(now) {
   if (!flight) return;
   const k = Math.min(1, (now - flight.t0) / 1000 / flight.dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-  const to = flight.getDir().clone().normalize();
+  const to = toInertial(flight.getDir()).normalize();
   const a = flight.from.clone().normalize(), r0 = flight.from.length();
   const dir = new THREE.Vector3().copy(a).lerp(to, e).normalize();
   if (a.dot(to) < -0.99) dir.copy(a).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * e);
   const r = r0 + (flight.dist - r0) * e + Math.sin(Math.PI * e) * 0.6 * (a.angleTo(to) / Math.PI);
-  camera.position.copy(dir.multiplyScalar(r)); camera.lookAt(0, 0, 0);
+  vcam.position.copy(dir.multiplyScalar(r)); vcam.lookAt(0, 0, 0);
   if (k >= 1) { const f = flight; flight = null; controls.enabled = true; f.onDone && f.onDone(); }
 }
 const worldOf = v => v.clone().applyMatrix4(spin.matrixWorld);
+const toInertial = v => root.worldToLocal(v.clone());   // world direction -> the frame the virtual camera orbits in
 function tourStops() {
   const s = [];
   const recent = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0];
@@ -673,32 +683,62 @@ $('here').addEventListener('submit', e => {
   flyTo(() => worldOf(llv(c.lat, c.lon)), 2.2);
 });
 
+// ---------------------------------------------------------------- Looking Glass
+if (HOLO) {
+  document.body.classList.add('holo');
+  camera.position.set(0, 0, HOLO_DIST); camera.lookAt(0, 0, 0);   // flat preview until the hologram starts
+  import('./lib/lookingglass/webxr.js').then(lg => {
+    const cfg = lg.LookingGlassConfig, q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d;
+    cfg.targetX = 0; cfg.targetY = 0; cfg.targetZ = 0;
+    cfg.targetDiam = num('diam', 4.4);                // frame height at the focal plane; the globe is 2 units across
+    cfg.fovy = num('fov', 14) * D2R;
+    cfg.depthiness = num('depth', 1.25);
+    // view count and quilt size are left to the library, which picks them from the connected display's serial
+    new lg.LookingGlassWebXRPolyfill();
+    window.lookingGlassConfig = cfg;                  // for tuning from the console
+    renderer.xr.enabled = true;
+    const b = document.createElement('button'); b.id = 'holoBtn'; b.textContent = 'Show on Looking Glass';
+    const start = async () => {
+      try {
+        const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+        await renderer.xr.setSession(session);
+        b.textContent = 'Stop hologram';
+        session.addEventListener('end', () => { b.textContent = 'Show on Looking Glass'; camera.position.set(0, 0, HOLO_DIST); camera.lookAt(0, 0, 0); camera.fov = 32; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+      } catch (err) { console.error('Could not start the hologram', err); b.textContent = 'Looking Glass not found. Is Bridge running?'; }
+    };
+    b.addEventListener('click', () => { const s = renderer.xr.getSession(); if (s) s.end(); else start(); });
+    document.body.appendChild(b);
+    if (q.has('auto')) start();
+  }).catch(err => { console.error('Looking Glass library failed to load', err); });
+}
+
 // ---------------------------------------------------------------- resize
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); } });
 
 // ---------------------------------------------------------------- boot
 function placeScene() {
   A = astro(sim);
   spin.rotation.y = A.gmst;
   spin.updateMatrixWorld(true);
-  const s = radec(A.sRa, A.sDec); U.sun.value.copy(s);
-  sunSprite.position.copy(s).multiplyScalar(700);
-  moon.position.copy(radec(A.mRa, A.mDec, A.mDist / RE));
+  const s = radec(A.sRa, A.sDec); U.sun.value.copy(s).applyQuaternion(root.quaternion);   // shaders light in world space
+  sunSprite.position.copy(s).multiplyScalar(HOLO ? 2.0 : 700);
+  moon.position.copy(radec(A.mRa, A.mDec, HOLO ? 1.75 : A.mDist / RE));
   moonLight.position.copy(moon.position).add(s.clone().multiplyScalar(10)); moonLight.target = moon;
 }
-const sunL = addLabel('sun', () => sunSprite.position, () => `<b>Sun</b><em>${(A.sAU * 149.598).toFixed(1)} million km</em>`);
-addLabel('moon', () => moon.position, () => `<b>Moon</b><em>${Math.round(A.illum * 100)}% lit · ${Math.round(A.mDist / 1000)},000 km</em>`);
+const sunL = addLabel('sun', () => sunSprite.getWorldPosition(new THREE.Vector3()), () => `<b>Sun</b><em>${(A.sAU * 149.598).toFixed(1)} million km</em>`);
+addLabel('moon', () => moon.getWorldPosition(new THREE.Vector3()), () => `<b>Moon</b><em>${Math.round(A.illum * 100)}% lit · ${Math.round(A.mDist / 1000)},000 km</em>`);
 addLabel('iss', () => issPos(), () => `<b>ISS</b>`);
 addLabel('q', () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? worldOf(st.v) : null; },
   () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? `<b>M${st.mag.toFixed(1)}</b><em>${esc(st.place.replace(/^.* of /, ''))}</em>` : ''; }, true);
 
+if (HOLO) moon.scale.setScalar(0.35);
 placeScene();
 { // opening shot: two thirds on the night side, the lit crescent toward the sun
   const s = U.sun.value.clone(), side = new THREE.Vector3(0, 1, 0).cross(s).normalize();
   const ang = location.hash === '#sunside' ? 25 : 118;
   const dir = s.clone().multiplyScalar(Math.cos(ang * D2R)).add(side.multiplyScalar(Math.sin(ang * D2R))).normalize();
-  dir.y += 0.28; camera.position.copy(dir.normalize().multiplyScalar(4.6)); camera.lookAt(0, 0, 0);
-  if (location.hash === '#aurora') { camera.position.copy(llv(55, 60).applyMatrix4(spin.matrixWorld).multiplyScalar(3.4)); camera.lookAt(0, 0, 0); }
+  dir.y += 0.28; vcam.position.copy(dir.normalize().multiplyScalar(4.6)); vcam.lookAt(0, 0, 0);
+  if (location.hash === '#aurora') { vcam.position.copy(llv(55, 60).applyMatrix4(spin.matrixWorld).multiplyScalar(3.4)); vcam.lookAt(0, 0, 0); }
 }
 
 let live = null;
@@ -733,6 +773,12 @@ renderer.setAnimationLoop(() => {
   sim += dt * 1000 * speed;
   U.time.value += dt;
   if (live) U.wT.value = (sim - Date.parse(live.fetched)) / 36e5;
+  if (HOLO) {
+    root.quaternion.copy(vcam.quaternion).invert();
+    root.scale.setScalar(HOLO_DIST / vcam.position.length());
+    root.updateMatrixWorld(true);
+    satU.rs.value = root.scale.x;
+  }
   placeScene();
   requestSats();
   // quake ages + seismic waves
@@ -747,7 +793,7 @@ renderer.setAnimationLoop(() => {
     }
   }
   if (tourOn && !flight) {
-    if (follow) { const p = follow.dir(); if (p) camera.position.lerp(p.clone().normalize().multiplyScalar(follow.dist || 1.9), 0.04); camera.lookAt(0, 0, 0); }
+    if (follow) { const p = follow.dir(); if (p) vcam.position.lerp(toInertial(p).normalize().multiplyScalar(follow.dist || 1.9), 0.04); vcam.lookAt(0, 0, 0); }
     if (now > tourUntil) nextStop();
   }
   stepFlight(now);
@@ -756,5 +802,5 @@ renderer.setAnimationLoop(() => {
   if ((frame++ % 10) === 0) hud();
   drawLabels();
   if ((frame & 1) === 0) updateProbe();
-  composer.render();
+  if (renderer.xr.isPresenting) renderer.render(scene, camera); else composer.render();   // post-processing can't run inside an XR session
 });

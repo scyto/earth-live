@@ -27,6 +27,17 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000 in Chrome, Edge or Firefox.
 
+## Looking Glass hologram (experimental)
+
+Needs a Looking Glass display, [Looking Glass Bridge](https://look.glass/bridge) running, and Chrome, Edge or Firefox in a normal (not full screen) window.
+
+1. Serve `web/` as above and open http://localhost:8000/?holo
+2. Click **Show on Looking Glass**. A window opens; drag it to the Looking Glass and double-click it.
+3. Drag and scroll on the main page to turn and zoom the globe. The main page is the control console.
+
+Tuning from the address bar: `?holo&diam=4.4&depth=1.25&fov=14` (frame size, depth strength, field of view).
+The glow pass and the on-globe labels are not in the hologram yet.
+
 ## Layout
 
 - `web/` the app: `index.html`, `app.js`, `sat-worker.js`, vendored libraries in `lib/`, textures in `tex/`, data snapshots in `data/`
@@ -49,7 +60,7 @@ The data in `web/data` is a snapshot. A local server that refreshes the feeds on
 - Natural events: GDACS
 - Stars and constellation lines: Hipparcos, via d3-celestial
 - Earth day, night, normal and specular maps: from the three.js examples
-- Libraries: three.js (MIT), satellite.js (MIT)
+- Libraries: three.js (MIT), satellite.js (MIT), Looking Glass WebXR (Apache-2.0)
 
 ## License
 
