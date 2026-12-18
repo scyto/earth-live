@@ -268,7 +268,7 @@ function buildStars(arr, lines) {
 let constel = null;
 
 // ---------------------------------------------------------------- satellites
-const satU = { sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 } };
+const satU = { sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 } };
 let satPts = null, satNames = [], satKinds = [], issIdx = -1, issInfo = null, satBusy = false, satN = 0;
 const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: LIGHT ? 0xc76a00 : 0xffd479, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
 issRing.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
@@ -284,16 +284,16 @@ worker.onmessage = e => {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 8);
     satPts = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: satU, transparent: true, depthWrite: false, blending: LIGHT ? THREE.NormalBlending : THREE.AdditiveBlending,
-      vertexShader: `attribute float kind; uniform vec3 sun; uniform float px, squash, rs; varying vec3 vC; varying float vA;
+      vertexShader: `attribute float kind; uniform vec3 sun; uniform float px, squash, rs, sdim, pull; varying vec3 vC; varying float vA;
         void main(){
           if (dot(position, position) < 0.5) { gl_Position = vec4(2.,2.,2.,1.); return; }
           vec3 p = position;
-          if (squash > 0.5) { float r = length(p), h = r - 1.; p *= (1. + h/(1. + h*4.))/r; }   // high orbits pulled in to fit the display's depth
+          if (squash > 0.5) { float r = length(p), h = r - 1.; p *= (1. + h/(1. + h*pull))/r; }   // high orbits pulled in to fit the display's depth
           vec4 w = modelMatrix*vec4(p,1.);
           float d = dot(w.xyz, sun); float perp = length(w.xyz - d*sun);
           float lit = (d > 0. || perp > rs) ? 1. : 0.12;
           vC = kind < .5 ? vec3(.95,.97,1.) : kind < 1.5 ? vec3(.55,.7,1.) : kind < 2.5 ? vec3(.8,.6,1.) : kind < 3.5 ? vec3(1.,.84,.45) : vec3(.5,1.,.85);
-          vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45)*(1. - squash*0.55);   // dimmer in the hologram, where thousands of out-of-focus dots turn into haze
+          vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45)*sdim;   // dimmer in the hologram, where thousands of out-of-focus dots turn into haze
           gl_Position = projectionMatrix*viewMatrix*w;
           gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px;
         }`,
@@ -708,6 +708,42 @@ if (HOLO) {
     cfg.fovy = num('fov', 14) * D2R;
     cfg.depthiness = num('depth', 0.7);                // gentle depth keeps the whole globe inside the display's sharp range
     renderer.toneMappingExposure = num('exp', 0.85);
+    // live tuning panel: every slider applies straight away, and the link below it reproduces the current look
+    const tune = [
+      ['focus', 'Focus plane', -1, 1.5, 0.01, cfg.targetZ, v => cfg.targetZ = v, 'Where the sharpest slice sits. 0 is the globe centre, 1 its front face.'],
+      ['depth', 'Depth', 0.1, 2, 0.01, cfg.depthiness, v => cfg.depthiness = v, 'How strongly the scene is stretched front to back.'],
+      ['diam', 'Frame size', 2, 8, 0.05, cfg.targetDiam, v => cfg.targetDiam = v, 'Smaller makes the globe bigger.'],
+      ['fov', 'Field of view', 5, 40, 0.5, cfg.fovy / D2R, v => cfg.fovy = v * D2R, 'Degrees. Wider gives more perspective.'],
+      ['exp', 'Exposure', 0.3, 1.5, 0.01, renderer.toneMappingExposure, v => renderer.toneMappingExposure = v, 'Overall brightness.'],
+      ['sat', 'Satellite brightness', 0, 1, 0.01, num('sat', satU.sdim.value), v => satU.sdim.value = v, '0 hides the satellites.'],
+      ['pull', 'Satellite pull-in', 0, 12, 0.1, num('pull', satU.pull.value), v => satU.pull.value = v, 'Higher keeps high orbits closer to the globe. 0 is true scale.'],
+      ['stars', 'Star distance', 1.1, 4, 0.05, num('stars', 1.5), v => starGroup.scale.setScalar(v / 900), 'How far behind the globe the stars sit.']
+    ];
+    const panel = document.createElement('div'); panel.id = 'tune';
+    const head = document.createElement('div'); head.className = 'th'; head.textContent = 'Hologram tuning'; head.title = 'Click to fold away'; panel.appendChild(head);
+    head.addEventListener('click', () => document.body.classList.toggle('tuning'));
+    document.body.classList.add('tuning');
+    const link = document.createElement('input'); link.readOnly = true; link.className = 'tl';
+    const vals = {}, defs = {};
+    const refresh = () => { link.value = location.origin + location.pathname + '?holo&' + tune.map(t => t[0] + '=' + vals[t[0]]).join('&'); };
+    const rows = tune.map(([k, label, min, max, step, v0, apply, tip]) => {
+      const row = document.createElement('label'); row.title = tip;
+      const name = document.createElement('span'); name.textContent = label;
+      const out = document.createElement('b');
+      const r = document.createElement('input'); r.type = 'range'; r.min = min; r.max = max; r.step = step;
+      const set = v => { v = Math.round(v / step) * step; vals[k] = +v.toFixed(2); r.value = v; out.textContent = vals[k]; apply(v); refresh(); };
+      r.addEventListener('input', () => set(+r.value));
+      row.append(name, r, out); panel.appendChild(row);
+      defs[k] = v0; set(v0);
+      return set;
+    });
+    const foot = document.createElement('div'); foot.className = 'tf';
+    const reset = document.createElement('button'); reset.textContent = 'Reset';
+    reset.addEventListener('click', () => tune.forEach((t, i) => rows[i](defs[t[0]])));
+    const copy = document.createElement('button'); copy.textContent = 'Copy link';
+    copy.addEventListener('click', () => { link.select(); navigator.clipboard?.writeText(link.value).then(() => { copy.textContent = 'Copied'; setTimeout(() => copy.textContent = 'Copy link', 1200); }).catch(() => {}); });
+    foot.append(reset, copy); panel.append(link, foot);
+    document.body.appendChild(panel);
     // view count and quilt size are left to the library, which picks them from the connected display's serial
     new lg.LookingGlassWebXRPolyfill();
     window.lookingGlassConfig = cfg;                  // for tuning from the console

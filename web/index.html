@@ -76,6 +76,19 @@ input[type=text]{width:190px;font-size:16px;border-radius:999px}
 #tour p{margin:0;font-size:16px}
 #tour small{color:var(--dim)}
 #more{display:none}
+#tune{position:fixed;right:16px;top:16px;z-index:10;width:300px;padding:12px 14px;border-radius:12px;background:rgba(8,14,24,.82);border:1px solid rgba(127,211,255,.25);backdrop-filter:blur(8px);font-size:12px;color:#cfe3f5}
+#tune .th{font-weight:600;font-size:13px;margin-bottom:8px;color:#fff;cursor:pointer}
+#tune .th::after{content:' \25BE';color:#7fd3ff}
+body.tuning #tr{display:none}
+body:not(.tuning) #tune{width:auto;top:auto;bottom:16px}
+body:not(.tuning) #tune>:not(.th){display:none}
+body:not(.tuning) #tune .th{margin:0}
+#tune label{display:grid;grid-template-columns:118px 1fr 40px;align-items:center;gap:8px;margin:5px 0}
+#tune label b{font-weight:500;text-align:right;font-variant-numeric:tabular-nums;color:#7fd3ff}
+#tune input[type=range]{width:100%;accent-color:#7fd3ff}
+#tune .tl{width:100%;box-sizing:border-box;margin-top:8px;padding:5px 6px;font:11px ui-monospace,monospace;color:#9fb6c9;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:6px}
+#tune .tf{display:flex;gap:8px;margin-top:8px}
+#tune .tf button{flex:1;min-height:30px;font-size:12px}
 #holoBtn{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:10;min-height:40px;padding:0 18px;font-size:14px;font-weight:500;background:rgba(127,211,255,.18);border-color:rgba(127,211,255,.6)}
 body.display #tl,body.display #tr,body.display #bot,body.display #tour,body.display #probe{display:none!important}
 body.display canvas{cursor:none}
