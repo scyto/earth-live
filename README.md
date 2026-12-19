@@ -34,6 +34,8 @@ The cloud photos and wind field are not refreshed yet (see the roadmap). Any pla
 
 Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Layers** in the control bar chooses what is drawn on the globe.
 
+**Light up a city** takes any city or town in the world (for example `Kirkland, WA`), or `lat, lon`. Names outside the small built-in list are looked up with OpenStreetMap's Nominatim service, with Open-Meteo's geocoder as a fallback, so the text you type is sent to those services. Results are remembered in the browser.
+
 ## Display mode (Looking Glass HLD, or any second screen)
 
 `?display` shows the globe alone, framed for the screen it is on, with a soft shadow beneath it. It is made for a
@@ -119,6 +121,7 @@ The data in `web/data` is a snapshot, used as the starting point and as the fall
 - Imagery and clouds: NASA (VIIRS on NOAA-20 via GIBS, Blue Marble)
 - Orbits: CelesTrak
 - Earthquakes: USGS
+- Place lookup: OpenStreetMap Nominatim (data © OpenStreetMap contributors), Open-Meteo geocoding (GeoNames)
 - Aurora, solar wind, Kp, GFS winds: NOAA
 - Natural events: GDACS
 - Stars and constellation lines: Hipparcos, via d3-celestial
