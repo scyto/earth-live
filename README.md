@@ -16,6 +16,10 @@ Anything simulated or estimated is labelled as such on screen. This is not a war
 <img width="2233" height="1100" alt="image" src="https://github.com/user-attachments/assets/5e4f26bb-8cdd-4dfe-9e8a-7225b4d53671" />
 
 
+https://github.com/user-attachments/assets/d89359f1-5b43-4a75-871d-fe8c92a730c3
+
+
+
 ## Inspiration
 
 This project is inspired by [The World Right Now](https://theworldrightnow.live), a 24/7 livestream of the real planet
