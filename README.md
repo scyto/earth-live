@@ -28,6 +28,8 @@ Then open http://localhost:8000 in Chrome, Edge or Firefox.
 
 The server needs only Python 3 (no packages). It serves the page and keeps the data current in the background: earthquakes every minute, solar wind every 2 minutes, the aurora oval every 5, the Kp index every 10, storms and other events every 15, and satellite orbits every 4 hours. The page picks up new data by itself within a minute (new orbits on the next reload), and the footer shows the time of the last update and names any feed that could not be reached. If a feed is down, the last good copy is kept. `http://localhost:8000/api/status` lists every feed, and `python3 server/earth_server.py --once` fetches everything once and prints the result.
 
+When a source cannot be reached, the server prints what went wrong, with the HTTP status code where there is one, the kind of failure (`http`, `dns`, `timeout`, `tls`, `network`, or `content` when the reply was not the expected data), the URL, how many times in a row it has failed, and which data is being shown instead. The same details are in `/api/status`, in the browser console, and in the tooltip of the footer line, which names the feed and its code. Add `--debug` for a full Python traceback on every failure.
+
 The cloud photos and wind field are not refreshed yet (see the roadmap). Any plain static server pointed at `web/` also works, and then the page shows the data snapshot that ships in `web/data`.
 
 Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Layers** in the control bar chooses what is drawn on the globe.

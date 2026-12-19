@@ -9,7 +9,7 @@ Standard library only, so it runs on any Python 3.8+ with nothing to install.
 Fresh copies are kept in server/cache/ and served in place of the snapshot files that ship in web/data.
 If a feed fails, the last good copy stays in use and /api/status says what went wrong.
 """
-import argparse, json, os, sys, threading, time, traceback, urllib.request
+import argparse, json, os, socket, ssl, sys, threading, time, traceback, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +29,9 @@ FEEDS = {
 
 def iso(t=None):
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t))
+
+
+DEBUG = False
 
 
 def log(*a):
@@ -133,25 +136,58 @@ class Store:
                 if n != 'tle': out.update(part)
             times = [s['at'] for s in self.status.values() if s['at']]
             if times: out['fetched'] = max(times)
-            out['server'] = {'feeds': {n: {'at': s['at'], 'ok': s['ok']} for n, s in self.status.items()}}
+            out['server'] = {'feeds': {n: {k: s.get(k) for k in ('at', 'ok', 'kind', 'http', 'error', 'tried', 'fails')} for n, s in self.status.items()}}
             tmp = os.path.join(self.cache, 'live.json.tmp')
             with open(tmp, 'w') as f: json.dump(out, f, separators=(',', ':'))
             os.replace(tmp, os.path.join(self.cache, 'live.json'))
 
     def fetch(self, n):
         url = FEEDS[n][0]
+        t0 = time.time(); code = None; stage = 'connect'; body = b''
         try:
             req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': '*/*'})
-            with urllib.request.urlopen(req, timeout=60) as r: body = r.read()
+            with urllib.request.urlopen(req, timeout=60) as r:
+                code = r.status; stage = 'read'; body = r.read()
+            stage = 'parse'
             self.absorb(n, body, time.time())
             tmp = self.raw_path(n) + '.tmp'
             with open(tmp, 'wb') as f: f.write(body)
             os.replace(tmp, self.raw_path(n))
+            with self.lock: self.status[n].update(http=code, fails=0, ms=int((time.time() - t0) * 1000), url=url)
             self.write_live()
-            log('ok  ', n, len(body), 'bytes')
+            log('ok  ', n, 'HTTP', code, len(body), 'bytes', '%d ms' % ((time.time() - t0) * 1000))
         except Exception as e:
-            with self.lock: self.status[n].update(ok=False, error='%s: %s' % (type(e).__name__, e), tried=iso())
-            log('FAIL', n, type(e).__name__, e)
+            kind, code, detail = explain(e, stage, code, body)
+            with self.lock:
+                st = self.status[n]
+                st.update(ok=False, kind=kind, http=code, error=detail, tried=iso(), url=url,
+                          fails=st.get('fails', 0) + 1, ms=int((time.time() - t0) * 1000))
+                fails, last = st['fails'], st['at']
+            self.write_live()
+            log('FAIL', n, '[%s]' % kind, 'HTTP %s' % code if code else 'no HTTP response', '-', detail)
+            log('    ', n, 'url:', url)
+            log('    ', n, 'failed %d time(s) in a row; %s' % (fails, 'still showing data from ' + last if last else 'no earlier copy, showing the shipped snapshot'))
+            if DEBUG: traceback.print_exc()
+
+
+def explain(e, stage, code, body):
+    """Turn an exception into (kind, http code, detail) that says what went wrong and where."""
+    if isinstance(e, urllib.error.HTTPError):
+        try: snippet = e.read(300).decode('utf-8', 'replace').strip().replace('\n', ' ')
+        except Exception: snippet = ''
+        return 'http', e.code, 'HTTP %d %s%s' % (e.code, e.reason, (' | server said: ' + snippet[:200]) if snippet else '')
+    if isinstance(e, urllib.error.URLError):
+        r = e.reason
+        if isinstance(r, socket.gaierror): return 'dns', None, 'name lookup failed (errno %s): %s' % (r.errno, r.strerror or r)
+        if isinstance(r, ssl.SSLError): return 'tls', None, 'TLS error: %s' % r
+        if isinstance(r, (socket.timeout, TimeoutError)): return 'timeout', None, 'timed out connecting'
+        if isinstance(r, OSError): return 'network', None, 'connection failed (errno %s): %s' % (r.errno, r.strerror or r)
+        return 'network', None, str(r)
+    if isinstance(e, (socket.timeout, TimeoutError)): return 'timeout', code, 'timed out during %s' % stage
+    if isinstance(e, ssl.SSLError): return 'tls', code, 'TLS error: %s' % e
+    if isinstance(e, OSError) and stage != 'parse': return 'network', code, '%s during %s (errno %s): %s' % (type(e).__name__, stage, e.errno, e)
+    head = body[:120].decode('utf-8', 'replace').replace('\n', ' ')
+    return 'content', code, 'unexpected content (%s: %s); %d bytes, starts: %r' % (type(e).__name__, e, len(body), head)
 
 
 def refresher(store, once=False):
@@ -216,8 +252,10 @@ def main():
     ap.add_argument('--web', default=os.path.join(HERE, '..', 'web'))
     ap.add_argument('--cache', default=os.path.join(HERE, 'cache'))
     ap.add_argument('--once', action='store_true', help='fetch every feed once, print the result and exit')
+    ap.add_argument('--debug', action='store_true', help='also print a full traceback for every failed fetch')
     ap.add_argument('--offline', action='store_true', help='serve only; fetch nothing')
     a = ap.parse_args()
+    global DEBUG; DEBUG = a.debug
     store = Store(os.path.abspath(a.web), os.path.abspath(a.cache))
     if a.once:
         for n in FEEDS: store.fetch(n)

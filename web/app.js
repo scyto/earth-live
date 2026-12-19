@@ -950,12 +950,17 @@ function applyLive(L) {
   lastQKey = '';   // redraw the earthquake list
   stampLive();
 }
+let badKey = '';
 function stampLive() {
   if (!live) return;
   const snap = new Date(live.fetched), hm = d => d.toISOString().slice(11, 16);
   if (live.server) {
     const f = live.server.feeds || {}, bad = Object.keys(f).filter(k => f[k].ok === false);
-    $('snap').textContent = `Live data, last update ${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.join(', ')})` : '');
+    const why = k => f[k].http ? 'HTTP ' + f[k].http : (f[k].kind || 'error');
+    $('snap').textContent = `Live data, last update ${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.map(k => `${k} [${why(k)}]`).join(', ')})` : '');
+    $('snap').title = bad.map(k => `${k}: ${f[k].error} · tried ${f[k].tried}, ${f[k].fails} in a row · showing data from ${f[k].at || 'the shipped snapshot'}`).join('\n');
+    const key = bad.map(k => k + f[k].tried).join();
+    if (key !== badKey) { badKey = key; bad.forEach(k => console.warn(`[earth-live] feed "${k}" not reachable: ${f[k].error} (tried ${f[k].tried}, ${f[k].fails} in a row). Details: /api/status`)); }
     const q = live.quakesFetched ? new Date(live.quakesFetched) : snap;
     $('qSrc').textContent = `USGS, magnitude 2.5 and up · updated ${ago(Date.now() - q)}`;
   } else {
@@ -963,12 +968,16 @@ function stampLive() {
     $('qSrc').textContent = `USGS, magnitude 2.5 and up · snapshot ${ago(Date.now() - snap)}`;
   }
 }
+let down = false;
 async function pollLive() {
   try {
     const r = await fetch('data/live.json', { cache: 'no-store' }); if (!r.ok) return;
     const L = await r.json();
-    if (L.fetched !== live.fetched) applyLive(L); else stampLive();
-  } catch (err) { /* server stopped or asleep: keep what we have */ }
+    if (L.fetched !== live.fetched) applyLive(L); else { live.server = L.server; stampLive(); }
+    if (down) { down = false; console.info('[earth-live] data server is back'); }
+  } catch (err) {   // server stopped or asleep: keep what we have, say so once
+    if (!down) { down = true; console.warn('[earth-live] data server not answering, keeping the last data:', err.message); $('snap').textContent = 'Data server not answering, showing the last data received'; }
+  }
 }
 (async () => {
   try {
