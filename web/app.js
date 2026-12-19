@@ -365,9 +365,11 @@ const waves = new THREE.Mesh(new THREE.SphereGeometry(1.002, 160, 80), new THREE
         float ang = degrees(acos(clamp(dot(vL, qp[i].xyz), -1., 1.)));
         float m = qp[i].w, amp = (m - 3.5)*0.35;
         float p = ang - age*0.15, s = ang - age*0.034;             // P wave ~0.15 deg/s, surface waves ~0.034 deg/s
-        float fade = exp(-age/2400.);
-        col += vec3(.55,.8,1.)*exp(-p*p/0.25)*amp*0.5*fade*step(age*0.15, 180.);
-        col += vec3(1.,.42,.25)*exp(-s*s/0.6)*amp*fade*step(age*0.034, 180.);
+        // how far a wave is drawn grows with magnitude: about 20 deg at M5, 50 deg at M5.8, the whole globe only near M9
+        float reach = clamp((m - 4.5)*40., 6., 180.);
+        float fp = 1. - smoothstep(reach*0.5, reach, age*0.15), fs = 1. - smoothstep(reach*0.5, reach, age*0.034);
+        col += vec3(.55,.8,1.)*exp(-p*p/0.25)*amp*0.35*fp;
+        col += vec3(1.,.42,.25)*exp(-s*s/0.45)*amp*0.7*fs;
         float pulse = fract(age/90.); float rr = ang - pulse*2.5*m*0.4;     // epicentre marker pulse
         col += vec3(1.,.35,.25)*exp(-rr*rr/0.04)*(1. - pulse)*0.7*step(age, 86400.);
       }
