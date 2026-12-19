@@ -570,8 +570,9 @@ let lit = [];
 try { lit = JSON.parse(localStorage.getItem('earth-lit') || '[]'); } catch (e) { lit = []; }
 function addCity(c, save = true) {
   if (lit.some(x => x.n === c.n) && save) return;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cityTex, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(2, 2, 2) }));
-  s.position.copy(llv(c.lat, c.lon, 1.006)); s.scale.setScalar(0.05); s.userData = c; cityGroup.add(s);
+  // sizeAttenuation off: the pin keeps the same size on screen however far you zoom in
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cityTex, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: false, color: new THREE.Color(2, 2, 2) }));
+  s.position.copy(llv(c.lat, c.lon, 1.006)); s.scale.setScalar(0.011); s.userData = c; cityGroup.add(s);
   if (save) { lit.push(c); try { localStorage.setItem('earth-lit', JSON.stringify(lit.slice(-40))); } catch (e) {} }
   addLabel('city', () => s.getWorldPosition(new THREE.Vector3()), () => `<b>${esc(c.n)}</b>`, true);
 }
