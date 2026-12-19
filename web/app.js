@@ -821,15 +821,16 @@ function placeScene() {
   const s = radec(A.sRa, A.sDec); U.sun.value.copy(s).applyQuaternion(root.quaternion);   // shaders light in world space
   sunSprite.position.copy(s).multiplyScalar(HOLO ? 2.0 : 700);
   moon.position.copy(radec(A.mRa, A.mDec, HOLO ? 1.75 : A.mDist / RE));
+  sunSprite.userData.dir = s.clone(); moon.userData.dir = moon.position.clone();
   moonLight.position.copy(moon.position).add(s.clone().multiplyScalar(10)); moonLight.target = moon;
 }
 const sunL = addLabel('sun', () => sunSprite.getWorldPosition(new THREE.Vector3()), () => `<b>Sun</b><em>${(A.sAU * 149.598).toFixed(1)} million km</em>`);
-addLabel('moon', () => moon.getWorldPosition(new THREE.Vector3()), () => `<b>Moon</b><em>${Math.round(A.illum * 100)}% lit · ${Math.round(A.mDist / 1000)},000 km</em>`);
+const moonTag = addLabel('moon', () => moon.getWorldPosition(new THREE.Vector3()), () => `<b>Moon</b><em>${Math.round(A.illum * 100)}% lit · ${Math.round(A.mDist / 1000)},000 km</em>`);
 addLabel('iss', () => issPos(), () => `<b>ISS</b>`);
 addLabel('q', () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? worldOf(st.v) : null; },
   () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? `<b>M${st.mag.toFixed(1)}</b><em>${esc(st.place.replace(/^.* of /, ''))}</em>` : ''; }, true);
 
-if (HOLO) moon.scale.setScalar(0.35);
+const _bp = new THREE.Vector3();
 placeScene();
 frameDisplay();
 { // opening shot: two thirds on the night side, the lit crescent toward the sun
@@ -878,6 +879,17 @@ renderer.setAnimationLoop(() => {
     root.scale.setScalar(HOLO_DIST / vcam.position.length());
     root.updateMatrixWorld(true);
     satU.rs.value = root.scale.x;
+    // Sun and Moon share the stars' flat backdrop: far enough away to count as infinity next to the globe
+    const back = (obj, dir, size) => {
+      if (!dir) return;
+      const d = _bp.copy(dir).normalize().applyQuaternion(root.quaternion);
+      obj.visible = d.z < -0.08 && !(obj === sunSprite && LIGHT);
+      if (!obj.visible) return;
+      const k = starU.plane.value;
+      obj.position.set(d.x * k * 0.6 / -d.z, d.y * k * 0.6 / -d.z, -k); root.worldToLocal(obj.position);
+      obj.scale.setScalar(size / root.scale.x);
+    };
+    back(sunSprite, sunSprite.userData.dir, 0.55); back(moon, moon.userData.dir, 0.3); moonTag.on = moon.visible;
   }
   placeScene();
   requestSats();
