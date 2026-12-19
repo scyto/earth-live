@@ -78,6 +78,10 @@ const LIGHT = DISPLAY && QS.get('bg') !== 'black';
 if (DISPLAY) document.body.classList.add('display');
 if (LIGHT) { document.body.classList.add('light'); renderer.setClearColor(QS.get('bg') ? '#' + QS.get('bg').replace(/[^0-9a-f]/gi, '') : 0xffffff, 1); }
 const root = new THREE.Group(); scene.add(root);
+// While a hologram is showing, the browser window gets its own ordinary picture of the scene from a second renderer,
+// because the Looking Glass library takes over the main canvas for the light field image.
+let mirror = null, mirrorCam = null;
+const eyeCam = () => (mirror && renderer.xr.isPresenting) ? mirrorCam : camera;   // the camera the browser picture, labels and clicks go by
 const vcam = HOLO ? new THREE.PerspectiveCamera() : camera;
 const HOLO_DIST = 4.6;                       // virtual-camera distance at which the globe is at its base size
 const controls = new OrbitControls(vcam, renderer.domElement);
@@ -503,7 +507,7 @@ function addLabel(cls, pos, html, surface) {
 }
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 function occluded(p) { // is world point p hidden by the Earth from the camera?
-  const c = camera.position, d = tmp2.subVectors(p, c), len = d.length(); d.divideScalar(len);
+  const c = eyeCam().position, d = tmp2.subVectors(p, c), len = d.length(); d.divideScalar(len);
   const b = c.dot(d), cc = c.lengthSq() - 0.998 * root.scale.x * root.scale.x; const disc = b * b - cc; if (disc < 0) return false;
   const t = -b - Math.sqrt(disc); return t > 0 && t < len - 1e-3;
 }
@@ -511,7 +515,7 @@ function drawLabels() {
   for (const L of labels) {
     if (!L.on) { L.el.style.opacity = 0; continue; }
     const p = L.pos(); if (!p) { L.el.style.opacity = 0; continue; }
-    const hid = occluded(p); tmp.copy(p).project(camera);
+    const hid = occluded(p); tmp.copy(p).project(eyeCam());
     if (hid || tmp.z > 1) { L.el.style.opacity = 0; continue; }
     const h = L.html(); if (h !== L.last) { L.el.innerHTML = h; L.last = h; }
     L.el.style.opacity = 1;
@@ -605,7 +609,7 @@ renderer.domElement.addEventListener('pointermove', e => { px = e.clientX; py = 
 renderer.domElement.addEventListener('pointerleave', () => { px = -1; probe.style.display = 'none'; });
 function updateProbe() {
   if (px < 0 || flight) { probe.style.display = 'none'; return; }
-  mouse.set(px / innerWidth * 2 - 1, -(py / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  mouse.set(px / innerWidth * 2 - 1, -(py / innerHeight) * 2 + 1); ray.setFromCamera(mouse, eyeCam());
   const camD = camera.position.length();
   let txt = '';
   if (satPts && satPts.visible) {
@@ -775,7 +779,15 @@ if (HOLO) {
         const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
         await renderer.xr.setSession(session);
         b.textContent = 'Stop hologram';
-        session.addEventListener('end', () => { b.textContent = 'Show on Looking Glass'; camera.position.set(0, 0, HOLO_DIST); camera.lookAt(0, 0, 0); camera.fov = 32; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+        if (!mirror && !q.has('nomirror')) {
+          mirror = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+          mirror.setPixelRatio(DPR); mirror.toneMapping = renderer.toneMapping;
+          mirror.domElement.id = 'mirror'; renderer.domElement.after(mirror.domElement);
+          mirrorCam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 6000);
+          mirrorCam.position.set(0, 0, HOLO_DIST); mirrorCam.lookAt(0, 0, 0); mirrorCam.updateMatrixWorld(true);
+        }
+        if (mirror) { mirror.setSize(innerWidth, innerHeight); mirror.domElement.style.display = 'block'; }
+        session.addEventListener('end', () => { b.textContent = 'Show on Looking Glass'; if (mirror) { mirror.domElement.style.display = 'none'; renderer.setSize(innerWidth, innerHeight); } camera.position.set(0, 0, HOLO_DIST); camera.lookAt(0, 0, 0); camera.fov = 32; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
       } catch (err) { console.error('Could not start the hologram', err); b.textContent = 'Looking Glass not found. Is Bridge running?'; }
     };
     b.addEventListener('click', () => { const s = renderer.xr.getSession(); if (s) s.end(); else start(); });
@@ -813,7 +825,7 @@ function sendLink() {
 }
 
 // ---------------------------------------------------------------- resize
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); frameDisplay(); if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); } });
+addEventListener('resize', () => { if (mirror) { mirror.setSize(innerWidth, innerHeight); mirrorCam.aspect = innerWidth / innerHeight; mirrorCam.updateProjectionMatrix(); } camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); frameDisplay(); if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); } });
 
 // ---------------------------------------------------------------- boot
 function placeScene() {
@@ -919,5 +931,11 @@ renderer.setAnimationLoop(() => {
   if ((frame++ % 10) === 0) hud();
   drawLabels();
   if ((frame & 1) === 0) updateProbe();
-  if (renderer.xr.isPresenting || LIGHT) renderer.render(scene, camera); else composer.render();   // post-processing can't run inside an XR session
+  if (renderer.xr.isPresenting || LIGHT) renderer.render(scene, camera); else composer.render();
+  if (mirror && renderer.xr.isPresenting) {   // the browser's own picture: true satellite heights and full brightness, same sky backdrop
+    const sq = satU.squash.value, sd = satU.sdim.value;
+    satU.squash.value = 0; satU.sdim.value = 1; satU.px.value = DPR;
+    mirror.toneMappingExposure = 1; mirror.render(scene, mirrorCam);
+    satU.squash.value = sq; satU.sdim.value = sd;
+  }   // post-processing can't run inside an XR session
 });
