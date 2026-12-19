@@ -153,7 +153,7 @@ class Store:
             tmp = self.raw_path(n) + '.tmp'
             with open(tmp, 'wb') as f: f.write(body)
             os.replace(tmp, self.raw_path(n))
-            with self.lock: self.status[n].update(http=code, fails=0, ms=int((time.time() - t0) * 1000), url=url)
+            with self.lock: self.status[n].update(http=code, fails=0, kind=None, tried=None, ms=int((time.time() - t0) * 1000), url=url)
             self.write_live()
             log('ok  ', n, 'HTTP', code, len(body), 'bytes', '%d ms' % ((time.time() - t0) * 1000))
         except Exception as e:
