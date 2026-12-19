@@ -730,13 +730,27 @@ if (HOLO) {
     // The focal plane sits near the front face of the globe, so the side facing the viewer is the sharpest.
     // The focus point is pushed from the globe's centre straight towards the viewer, wherever the display's own drag-to-orbit has put them.
     let focus = num('focus', 0.55), fKey = '';
+    let diam = num('diam', 4.4); const sph = new THREE.Spherical();
+    cfg.targetDiam = diam;
     const aim = () => {
+      // Dragging or scrolling on the display's own window used to move a second, separate camera, so the hologram and the
+      // browser drifted apart. Those gestures are now handed to the one shared orbit, and the library's camera stays put.
+      if (cfg.trackballX || cfg.trackballY) {
+        sph.setFromVector3(vcam.position);
+        sph.theta += cfg.trackballX; sph.phi = Math.min(Math.PI - 0.05, Math.max(0.05, sph.phi - cfg.trackballY));
+        vcam.position.setFromSpherical(sph); vcam.lookAt(0, 0, 0);
+        cfg.trackballX = 0; cfg.trackballY = 0;
+      }
+      if (Math.abs(cfg.targetDiam - diam) > 1e-6) {
+        const d = Math.min(controls.maxDistance, Math.max(controls.minDistance, vcam.position.length() * cfg.targetDiam / diam));
+        vcam.position.setLength(d); cfg.targetDiam = diam;
+      }
       const tx = cfg.trackballX, ty = cfg.trackballY, key = focus + '|' + tx + '|' + ty;
       if (key === fKey) return; fKey = key;
       cfg.targetX = focus * Math.cos(ty) * Math.sin(tx); cfg.targetY = focus * Math.sin(ty); cfg.targetZ = focus * Math.cos(ty) * Math.cos(tx);
     };
     aim(); holoAim = aim;
-    cfg.targetDiam = num('diam', 4.4);                // frame height at the focal plane; the globe is 2 units across
+    cfg.targetDiam = diam;                // frame height at the focal plane; the globe is 2 units across
     cfg.fovy = num('fov', 14) * D2R;
     cfg.depthiness = num('depth', 0.7);                // gentle depth keeps the whole globe inside the display's sharp range
     renderer.toneMappingExposure = num('exp', 0.85);
@@ -744,7 +758,7 @@ if (HOLO) {
     const tune = [
       ['focus', 'Focus plane', -1, 1.5, 0.01, focus, v => { focus = v; aim(); }, 'Where the sharpest slice sits. 0 is the globe centre, 1 its front face.'],
       ['depth', 'Depth', 0.1, 2, 0.01, cfg.depthiness, v => cfg.depthiness = v, 'How strongly the scene is stretched front to back.'],
-      ['diam', 'Frame size', 2, 8, 0.05, cfg.targetDiam, v => cfg.targetDiam = v, 'Smaller makes the globe bigger.'],
+      ['diam', 'Frame size', 2, 8, 0.05, cfg.targetDiam, v => { diam = v; cfg.targetDiam = v; }, 'Smaller makes the globe bigger.'],
       ['fov', 'Field of view', 5, 40, 0.5, cfg.fovy / D2R, v => cfg.fovy = v * D2R, 'Degrees. Wider gives more perspective.'],
       ['exp', 'Exposure', 0.3, 1.5, 0.01, renderer.toneMappingExposure, v => renderer.toneMappingExposure = v, 'Overall brightness.'],
       ['sat', 'Satellite brightness', 0, 1, 0.01, num('sat', satU.sdim.value), v => satU.sdim.value = v, '0 hides the satellites.'],
@@ -943,6 +957,10 @@ renderer.setAnimationLoop(() => {
   if (mirror && renderer.xr.isPresenting) {   // the browser's own picture: true satellite heights and full brightness, same sky backdrop
     const sq = satU.squash.value, sd = satU.sdim.value;
     satU.squash.value = 0; satU.sdim.value = 1; satU.px.value = DPR;
+    // same eye point as the hologram's centre view (same field of view and distance), enlarged so the globe fills the window
+    const lc = window.lookingGlassConfig, fd = 0.5 * lc.targetDiam / Math.tan(0.5 * lc.fovy);
+    mirrorCam.fov = lc.fovy / D2R; mirrorCam.zoom = 1.7; mirrorCam.far = fd + 50; mirrorCam.near = Math.max(0.05, fd - 20);
+    mirrorCam.position.set(0, 0, fd); mirrorCam.lookAt(0, 0, 0); mirrorCam.updateProjectionMatrix(); mirrorCam.updateMatrixWorld(true);
     mirror.toneMappingExposure = 1; mirror.render(scene, mirrorCam);
     satU.squash.value = sq; satU.sdim.value = sd;
   }   // post-processing can't run inside an XR session
