@@ -151,14 +151,15 @@ const CLOUD_GLSL = `
 T.cloud.wrapS = THREE.RepeatWrapping;
 // recent earthquakes, shared by the wave rings and the surface ripple: xyz = epicentre direction, w = magnitude; qa = age in seconds (-1 = unused)
 const MAXW = 24;
-const quakeU = { qp: { value: Array.from({ length: MAXW }, () => new THREE.Vector4()) }, qa: { value: new Float32Array(MAXW).fill(-1) } };
+// qr = (how far the waves are drawn in degrees, their drawn speed in degrees per second)
+const quakeU = { qp: { value: Array.from({ length: MAXW }, () => new THREE.Vector4()) }, qa: { value: new Float32Array(MAXW).fill(-1) }, qr: { value: Array.from({ length: MAXW }, () => new THREE.Vector2(2, 0.034)) } };
 // Rings and ripples reach roughly as far as the quake could be felt, and last as long as the waves take to get there:
 // about 200 km and a minute at M5, 600 km and 3 minutes at M6, 2,000 km and 9 minutes at M7, the whole globe near M9.
+// Where USGS has published a ShakeMap for the quake, the reach is the real extent of that map instead of the estimate.
 const QUAKE_GLSL = `
-  float quakeReach(float m){ return clamp(pow(10., 0.5*m - 0.2)/111., 2., 180.); }
   float quakeAng(vec3 n, vec3 q){ return degrees(2.*asin(min(1., length(n - q)*0.5))); }`;
 const earthMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud } },
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud } },
   vertexShader: `
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     void main(){
@@ -174,7 +175,7 @@ const earthMat = new THREE.ShaderMaterial({
     uniform sampler2D day, night, nrm, spec, cloud; uniform vec3 sun; uniform float cOn;
     ${CLOUD_GLSL}
     ${QUAKE_GLSL}
-    uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}];
+    uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; uniform vec2 qr[${MAXW}];
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     vec2 sphUv(vec3 d){ return vec2(atan(d.z, -d.x)/6.2831853, 1. - acos(clamp(d.y, -1., 1.))/3.14159265); }
     // Simulated ground ripple: while a quake's waves cross its felt area, the surface map (not the clouds) is nudged
@@ -183,7 +184,7 @@ const earthMat = new THREE.ShaderMaterial({
       vec3 d = vec3(0.);
       for (int i = 0; i < ${MAXW}; i++){
         float age = qa[i]; if (age < 0.) continue;
-        float m = qp[i].w, reach = quakeReach(m), far = age*0.034;
+        float m = qp[i].w, reach = qr[i].x, far = age*qr[i].y;
         if (far > reach) continue;
         vec3 q = qp[i].xyz; float ang = quakeAng(n, q);
         if (ang > far + 1.) continue;
@@ -237,7 +238,7 @@ const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthMat);
 spin.add(earth);
 
 const cloudMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud } }, transparent: true, depthWrite: false,
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud } }, transparent: true, depthWrite: false,
   vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
     void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `uniform sampler2D cloud; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;
@@ -416,34 +417,63 @@ function requestSats() {
 
 // ---------------------------------------------------------------- earthquakes
 let quakes = [], quakePts = null;
-const waveU = { qp: quakeU.qp, qa: quakeU.qa, sun: U.sun };
+const waveU = { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun };
 const waves = new THREE.Mesh(new THREE.SphereGeometry(1.002, 160, 80), new THREE.ShaderMaterial({
   uniforms: waveU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `varying vec3 vL; void main(){ vL = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
   fragmentShader: `${QUAKE_GLSL}
-    uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; varying vec3 vL;
+    uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; uniform vec2 qr[${MAXW}]; varying vec3 vL;
     void main(){
       vec3 col = vec3(0.), n = normalize(vL);   // re-normalised per pixel: the interpolated value is not unit length, which made small rings polygons
       for (int i = 0; i < ${MAXW}; i++){
         float age = qa[i]; if (age < 0.) continue;
         float ang = quakeAng(n, qp[i].xyz);   // exact angle from the epicentre, also for tiny rings
         float m = qp[i].w, amp = max((m - 3.5)*0.35, 0.2);
-        float p = ang - age*0.15, s = ang - age*0.034;             // P wave ~0.15 deg/s, surface waves ~0.034 deg/s
-        float reach = quakeReach(m), felt = reach/0.034;
-        float fp = 1. - smoothstep(reach*0.6, reach, age*0.15), fs = 1. - smoothstep(reach*0.6, reach, age*0.034);
+        float reach = qr[i].x, vs = qr[i].y, vp = vs*4.4, felt = reach/vs;   // surface waves about 3.8 km/s, P waves about 4.4 times faster
+        float p = ang - age*vp, s = ang - age*vs;
+        float fp = 1. - smoothstep(reach*0.6, reach, age*vp), fs = 1. - smoothstep(reach*0.6, reach, age*vs);
         float wp = min(0.15, reach*0.01), ws = min(0.2, reach*0.012);
         col += vec3(.55,.8,1.)*exp(-p*p/wp)*amp*0.35*fp;
         col += vec3(1.,.42,.25)*exp(-s*s/ws)*amp*0.7*fs;
-        float pulse = fract(age/30.); float rr = ang - pulse*2.5*m*0.4;     // epicentre marker pulse
-        col += vec3(1.,.35,.25)*exp(-rr*rr/0.04)*(1. - pulse)*0.7*(1. - smoothstep(felt, felt + 60., age));   // the epicentre pulses only while it was being felt
+        float pulse = fract(age*vs/1.02); float rr = ang - pulse*min(2.5*m*0.4, reach);     // epicentre marker pulse, every 30 s at real speed
+        col += vec3(1.,.35,.25)*exp(-rr*rr/0.04)*(1. - pulse)*0.7*(1. - smoothstep(felt, felt*1.1 + 20., age));   // the epicentre pulses only while it was being felt
       }
       gl_FragColor = vec4(col, 1.);
     }`
 }));
 spin.add(waves);
 
+// Real shaking maps: for a recent quake that has a USGS ShakeMap, load its intensity contours (the lines of equal shaking,
+// from MMI 3.5 "weak, felt by some" upward) and draw them in USGS's own colours while the waves cross the area.
+const shakes = {}, shakeGroup = new THREE.Group(), _qv = new THREE.Vector3(); spin.add(shakeGroup);
+let shakeBusy = 0;
+function wantShake(q) {
+  if (!q.sm || !q.id || shakes[q.id] || shakeBusy >= 2 || Object.keys(shakes).length > 60) return;
+  const k = shakes[q.id] = { obj: null, reach: 0 }; shakeBusy++;
+  (async () => {
+    const d = await (await fetch(`https://earthquake.usgs.gov/earthquakes/feed/v1.0/detail/${encodeURIComponent(q.id)}.geojson`)).json();
+    const c = d.properties.products.shakemap[0].contents['download/cont_mmi.json'];
+    const g = await (await fetch(c.url)).json();
+    const pos = [], col = [], cc = new THREE.Color(), e = q.v.clone().normalize(); let far = 0;
+    for (const f of g.features) {
+      if (!(f.properties.value >= 3.5) || f.geometry.type !== 'MultiLineString') continue;
+      cc.set(f.properties.color || '#ffd080');
+      for (const line of f.geometry.coordinates) for (let i = 0; i < line.length; i++) {
+        const v = llv(line[i][1], line[i][0], 1.0035); far = Math.max(far, v.clone().normalize().angleTo(e));
+        if (i > 0) { const u = llv(line[i - 1][1], line[i - 1][0], 1.0035); pos.push(u.x, u.y, u.z, v.x, v.y, v.z); col.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b); }
+      }
+    }
+    if (!pos.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    k.obj = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false }));
+    k.reach = Math.max(1, THREE.MathUtils.radToDeg(far)); shakeGroup.add(k.obj);
+    for (const x of quakes) if (x.id === q.id) { x.shake = k.obj; x.reachSM = k.reach; }
+  })().catch(err => console.warn(`[earth-live] no ShakeMap contours for ${q.id}: ${err.message}`)).finally(() => { shakeBusy--; });
+}
 function buildQuakes(list) {
-  quakes = list.map(q => ({ lon: q[0], lat: q[1], depth: q[2], mag: q[3], t: q[4], place: q[5], alert: q[6], tsunami: q[7], v: llv(q[1], q[0], 1.003) }));
+  quakes = list.map(q => ({ lon: q[0], lat: q[1], depth: q[2], mag: q[3], t: q[4], place: q[5], alert: q[6], tsunami: q[7], id: q[8], sm: q[9], v: llv(q[1], q[0], 1.003) }));
+  for (const q of quakes) { const k = shakes[q.id]; if (k && k.obj) { q.shake = k.obj; q.reachSM = k.reach; } }   // keep maps already loaded
   const n = quakes.length, pos = new Float32Array(n * 3), sz = new Float32Array(n), al = new Float32Array(n);
   quakes.forEach((q, i) => { q.v.toArray(pos, i * 3); sz[i] = q.mag; });
   const g = new THREE.BufferGeometry();
@@ -627,7 +657,7 @@ const LAYERS = [
   ['wind', 'Cloud motion (simulated)', '#c9b8ff', v => { U.wOn.value = +v; $('wxFlag').style.display = v ? '' : 'none'; }],
   ['sats', 'Satellites', '#9db6ff', v => satPts && (satPts.visible = v)],
   ['iss', 'Space station', '#ffd479', v => issRing.visible = v],
-  ['quakes', 'Earthquakes', '#ff6a4d', v => { quakePts && (quakePts.visible = v); waves.visible = v; }],
+  ['quakes', 'Earthquakes', '#ff6a4d', v => { quakePts && (quakePts.visible = v); waves.visible = v; shakeGroup.visible = v; }],
   ['aurora', 'Aurora', '#5dffa8', v => { aurora && (aurora.visible = v); curtains && (curtains.visible = v); }],
   ['events', 'Natural events', '#ffb38a', v => evPts && (evPts.visible = v)],
   ['stars', 'Star patterns', '#5d7fa8', v => constel && (constel.visible = v)],
@@ -1113,7 +1143,7 @@ const r3 = x => Math.round(x * 1000) / 1000;
 const DIRECT = {
   quakes: { url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson', every: 60,
     conv: d => ({ quakes: d.features.filter(f => f.properties.mag != null).map(f => { const p = f.properties, [lon, lat, dep] = f.geometry.coordinates;
-      return [r3(lon), r3(lat), Math.round((dep || 0) * 10) / 10, Math.round(p.mag * 10) / 10, p.time, p.place || '', p.alert || '', p.tsunami || 0]; }).sort((a, b) => b[4] - a[4]),
+      return [r3(lon), r3(lat), Math.round((dep || 0) * 10) / 10, Math.round(p.mag * 10) / 10, p.time, p.place || '', p.alert || '', p.tsunami || 0, f.id, (p.types || '').includes(',shakemap,') ? 1 : 0]; }).sort((a, b) => b[4] - a[4]),
       quakesFetched: d.metadata && d.metadata.generated }) },
   aurora: { url: 'https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', every: 300,
     conv: d => { const grid = new Array(360 * 181).fill(0);
@@ -1251,10 +1281,21 @@ renderer.setAnimationLoop(() => {
     const ag = quakePts.geometry.attributes.age;
     quakes.forEach((q, i) => { const a = (sim - q.t) / 1000; ag.array[i] = a < 0 || a > 7 * 86400 ? -1 : a; });
     ag.needsUpdate = true;
-    const act = quakes.filter(q => q.t <= sim && (sim - q.t < 864e5) && (q.mag >= 4.5 || sim - q.t < 7200e3)).slice(0, MAXW);
+    // Waves are drawn only while the quake was being felt. In a replay they are slowed so each one stays on screen for a few seconds.
+    const minLife = speed > 1 ? 4 * speed : 0;
+    const act = [];
+    for (const q of quakes) {
+      const age = (sim - q.t) / 1000; if (age < 0 || age > 864e2) continue;
+      const reach = q.reachSM || Math.min(180, Math.max(2, Math.pow(10, 0.5 * q.mag - 0.2) / 111));   // degrees: the ShakeMap's extent, or an estimate from magnitude
+      const life = Math.max(reach / 0.034, minLife);
+      if (age < 6 * 3600) wantShake(q);
+      if (q.shake) q.shake.material.opacity = 0.85 * (1 - THREE.MathUtils.smoothstep(age, life * 1.5 + 300, life * 2 + 600));
+      if (age > life * 1.1 + 30 || act.length >= MAXW) continue;
+      act.push([q, age, reach, reach / life]);
+    }
     for (let i = 0; i < MAXW; i++) {
-      const q = act[i];
-      if (q) { const v = q.v.clone().normalize(); waveU.qp.value[i].set(v.x, v.y, v.z, q.mag); waveU.qa.value[i] = (sim - q.t) / 1000; } else waveU.qa.value[i] = -1;
+      const a = act[i];
+      if (a) { const v = _qv.copy(a[0].v).normalize(); quakeU.qp.value[i].set(v.x, v.y, v.z, a[0].mag); quakeU.qa.value[i] = a[1]; quakeU.qr.value[i].set(a[2], a[3]); } else quakeU.qa.value[i] = -1;
     }
   }
   if (tourOn && !flight) {

@@ -126,7 +126,7 @@ The data in `web/data` is a snapshot, used as the starting point and as the fall
 
 - Imagery and clouds: NASA (VIIRS on NOAA-20 via GIBS, Blue Marble)
 - Orbits: CelesTrak
-- Earthquakes: USGS
+- Earthquakes and shaking maps (ShakeMap intensity contours): USGS
 - Place lookup: OpenStreetMap Nominatim (data © OpenStreetMap contributors), Open-Meteo geocoding (GeoNames)
 - Aurora, solar wind, Kp, GFS winds: NOAA
 - Natural events: GDACS

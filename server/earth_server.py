@@ -44,7 +44,7 @@ def conv_quakes(q):
     for f in q['features']:
         p = f['properties']; lon, lat, dep = f['geometry']['coordinates']
         if p['mag'] is None: continue
-        out.append([round(lon, 3), round(lat, 3), round(dep or 0, 1), round(p['mag'], 1), p['time'], p['place'] or '', p.get('alert') or '', p.get('tsunami') or 0])
+        out.append([round(lon, 3), round(lat, 3), round(dep or 0, 1), round(p['mag'], 1), p['time'], p['place'] or '', p.get('alert') or '', p.get('tsunami') or 0, f.get('id'), 1 if ',shakemap,' in (p.get('types') or '') else 0])
     out.sort(key=lambda x: -x[4])
     return out, q.get('metadata', {}).get('generated')
 
