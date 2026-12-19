@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--ink:#e9eef5;--dim:#8d9bb0;--faint:#5d6a7e;--sun:#ffc266;--ice:#7fd3ff;--quake:#ff6a4d;--aur:#5dffa8;--panel:rgba(7,11,19,.58);--line:rgba(160,200,255,.14)}
+:root{color-scheme:dark;--ink:#e9eef5;--dim:#8d9bb0;--faint:#5d6a7e;--sun:#ffc266;--ice:#7fd3ff;--quake:#ff6a4d;--aur:#5dffa8;--panel:rgba(6,10,18,.5);--line:rgba(160,200,255,.14)}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:#000;color:var(--ink);font:14px/1.4 "Space Grotesk",system-ui,sans-serif;overflow:hidden}
 canvas{display:block;touch-action:none;cursor:grab}
@@ -25,23 +25,23 @@ canvas:active{cursor:grabbing}
 .panel{background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px}
 #tl{position:fixed;left:20px;top:16px;width:330px;display:grid;gap:10px;pointer-events:none}
 #tl>*{pointer-events:auto}
-h1{margin:0;font-weight:500;font-size:17px;display:flex;gap:10px;align-items:center}
-.live{font-size:12px;font-weight:600;color:#ff8a7a;border:1px solid rgba(255,120,100,.5);border-radius:6px;padding:1px 7px;display:inline-flex;gap:6px;align-items:center}
+h1{margin:0 0 6px;font-weight:600;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:#cfd8e6;display:flex;gap:10px;align-items:center}
+.live{font-size:11px;letter-spacing:.08em;font-weight:600;color:#ff8a7a;border:1px solid rgba(255,120,100,.5);border-radius:6px;padding:1px 7px;display:inline-flex;gap:6px;align-items:center}
 .live i{width:7px;height:7px;border-radius:50%;background:#ff5a45;animation:pulse 1.6s infinite}
 .live.sim{color:var(--sun);border-color:rgba(255,194,102,.5)}.live.sim i{background:var(--sun);animation:none}
 @keyframes pulse{50%{opacity:.25}}
-#clk{font-size:46px;font-weight:300;line-height:1;letter-spacing:-.01em}
+#clk{font-size:50px;font-weight:300;line-height:1;letter-spacing:.01em}
 #clk span{color:var(--faint)}
 #clk small{font-size:14px;color:var(--ice);margin-left:6px;font-weight:500;vertical-align:top}
-#date{color:var(--dim);margin-top:4px}
+#date{color:var(--dim);margin-top:6px;font-size:12px;letter-spacing:.04em}
 .sim-flag{margin-top:8px;font-size:12px;line-height:1.35;color:#d9ccff;background:rgba(160,130,255,.12);border:1px solid rgba(180,150,255,.35);border-radius:8px;padding:6px 9px;max-width:300px}
 .card{padding:12px 14px}
-.card h2{margin:0 0 8px;font-size:13px;font-weight:500;color:var(--ice);display:flex;justify-content:space-between;gap:8px}
-.card h2 span{color:var(--dim);font-weight:400}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:baseline}
-.kv b{font-weight:500}
-.kv span{color:var(--dim);text-align:right}
-.src{margin-top:8px;font-size:12px;color:var(--faint)}
+.card h2{margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--line);font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ice);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.card h2 span{color:var(--dim);font-weight:500;letter-spacing:.04em;text-transform:none;font-size:12px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:baseline}
+.kv b{font-weight:400;color:var(--dim)}
+.kv span{color:var(--ink);text-align:right;font-weight:500}
+.src{margin-top:10px;font-size:11px;line-height:1.35;color:var(--faint)}
 #clocks{display:grid;grid-template-columns:1fr auto 1fr auto;gap:3px 8px;font-size:12.5px}
 #clocks span{color:var(--dim)}
 #clocks div{display:flex;gap:8px;align-items:center}
@@ -52,7 +52,7 @@ h1{margin:0;font-weight:500;font-size:17px;display:flex;gap:10px;align-items:cen
 .mag{font-weight:600;font-size:12px;border-radius:5px;padding:1px 6px;color:#170804;min-width:34px;text-align:center}
 .q .pl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .q .ago{color:var(--dim);font-size:12px}
-.big{font-size:26px;font-weight:400;line-height:1.1}
+.big{font-size:34px;font-weight:300;line-height:1.05;letter-spacing:.01em}
 .big small{font-size:13px;color:var(--dim);margin-left:4px}
 #bot{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:min(900px,calc(100% - 24px));padding:10px 12px;display:grid;gap:8px}
 .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -77,6 +77,18 @@ input[type=text]{width:190px;font-size:16px;border-radius:999px}
 #tour p{margin:0;font-size:16px}
 #tour small{color:var(--dim)}
 #more{display:none}
+/* one card at a time on each side, so the globe stays the subject; "All" brings every card back */
+.rot>.card{display:none}.rot>.card.on{display:block;animation:cardIn .5s ease}
+.rot.all>.card{display:block;animation:none}
+@keyframes cardIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.pips{display:flex;gap:6px;align-items:center;padding:0 4px;pointer-events:auto}
+.pips button{min-height:0;width:22px;height:22px;padding:0;border:0;background:none;display:grid;place-items:center}
+.pips button i{width:6px;height:6px;border-radius:50%;background:rgba(200,220,255,.28);transition:all .3s}
+.pips button[aria-pressed=true] i{background:var(--ice);width:16px;border-radius:3px}
+.pips .all{width:auto;height:22px;margin-left:auto;padding:0 8px;font-size:11px;letter-spacing:.08em;color:var(--dim);border:1px solid var(--line);border-radius:999px}
+.pips .all[aria-pressed=true]{color:#dff4ff}
+#bot:not(.lay) #layers{display:none}
+@media(prefers-reduced-motion:reduce){.rot>.card.on{animation:none}}
 #tune{position:fixed;right:16px;top:16px;z-index:10;width:300px;padding:12px 14px;border-radius:12px;background:rgba(8,14,24,.82);border:1px solid rgba(127,211,255,.25);backdrop-filter:blur(8px);font-size:12px;color:#cfe3f5}
 #tune .th{font-weight:600;font-size:13px;margin-bottom:8px;color:#fff;cursor:pointer}
 #tune .th::after{content:' \25BE';color:#7fd3ff}
@@ -173,6 +185,7 @@ body.light #floor{display:block}
     <button data-s="0">Pause</button>
     <button id="replay" title="Rewind 24 hours and replay earthquakes and their waves">Replay 24 h</button>
     <span class="sep"></span>
+    <button id="layB" aria-pressed="false" title="Choose what is drawn on the globe">Layers</button>
     <button id="tourB" aria-pressed="false">Tour</button>
     <button id="more" aria-pressed="false">Data</button>
     <form id="here" class="row" autocomplete="off"><input id="city" type="text" list="cityList" placeholder="Light up a city" aria-label="City to light up"><button type="submit">Here</button></form>

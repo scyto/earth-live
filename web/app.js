@@ -274,8 +274,8 @@ function buildStars(arr, lines) {
     vertexShader: `attribute float mag; attribute vec3 color; uniform float px; varying vec3 vC; varying float vA;
       ${STAR_PROJ}
       void main(){ gl_Position = starPos(position);
-        float b = pow(10., -0.4*(mag - 1.0)); gl_PointSize = clamp(1.2 + 2.4*sqrt(b), 1.0, 5.5)*px;
-        vA = clamp(b*1.4 + 0.12, 0.12, 2.2); vC = color; }`,
+        float b = pow(10., -0.4*(mag - 1.0)); gl_PointSize = clamp(1.5 + 2.6*sqrt(b), 1.5, 6.0)*px;
+        vA = clamp(b*1.6 + 0.3, 0.3, 2.4); vC = color; }`,
     fragmentShader: `varying vec3 vC; varying float vA, vK;
       void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1. || vK < .999) discard; gl_FragColor = vec4(vC*vA*exp(-r*3.), 1.); }`
   })));
@@ -286,7 +286,7 @@ function buildStars(arr, lines) {
     uniforms: starU, transparent: true, depthWrite: false,
     vertexShader: `${STAR_PROJ}
       void main(){ gl_Position = starPos(position); }`,
-    fragmentShader: `varying float vK; void main(){ if (vK < .999) discard; gl_FragColor = vec4(0.365, 0.498, 0.659, 0.22);
+    fragmentShader: `varying float vK; void main(){ if (vK < .999) discard; gl_FragColor = vec4(0.365, 0.498, 0.659, 0.09);
       #include <colorspace_fragment>
     }`
   }));
@@ -556,6 +556,24 @@ $('layers').addEventListener('click', e => {
   const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on);
   layerOn[b.dataset.l] = on; LAYERS.find(l => l[0] === b.dataset.l)[3](on);
 });
+// ---------------------------------------------------------------- rotating cards
+// Each side shows one card at a time and moves on every few seconds. Hovering pauses it, a pip jumps to a card, "All" shows everything.
+const tickers = [];
+function rotate(host, cards, secs) {
+  host.classList.add('rot');
+  const pips = document.createElement('div'); pips.className = 'pips'; host.appendChild(pips);
+  let i = 0, hold = false, next = performance.now() + secs * 1000;
+  const btns = cards.map((c, k) => { const b = document.createElement('button'); b.appendChild(document.createElement('i')); b.title = c.querySelector('h2')?.firstChild?.textContent?.trim() || 'Card ' + (k + 1); b.setAttribute('aria-label', b.title); b.addEventListener('click', () => show(k)); pips.appendChild(b); return b; });
+  const all = document.createElement('button'); all.className = 'all'; all.textContent = 'All'; all.title = 'Show every card at once'; all.setAttribute('aria-pressed', false); pips.appendChild(all);
+  all.addEventListener('click', () => all.setAttribute('aria-pressed', host.classList.toggle('all')));
+  function show(k) { i = (k + cards.length) % cards.length; cards.forEach((c, j) => c.classList.toggle('on', j === i)); btns.forEach((b, j) => b.setAttribute('aria-pressed', j === i)); next = performance.now() + secs * 1000; }
+  host.addEventListener('pointerenter', () => hold = true); host.addEventListener('pointerleave', () => { hold = false; next = performance.now() + secs * 1000; });
+  tickers.push(() => { if (!hold && !host.classList.contains('all') && performance.now() > next) show(i + 1); });   // checked once a frame
+  show(0);
+}
+rotate($('tr'), [...$('tr').querySelectorAll(':scope > .card')], 14);
+rotate($('tl'), [$('sunCard'), $('clocksCard')], 20);
+$('layB').addEventListener('click', () => $('layB').setAttribute('aria-pressed', $('bot').classList.toggle('lay')));
 $('more').addEventListener('click', () => { const o = $('tr').classList.toggle('open'); $('more').setAttribute('aria-pressed', o); });
 
 // ---------------------------------------------------------------- camera flights + tour
@@ -955,7 +973,7 @@ renderer.setAnimationLoop(() => {
   if (!flight && !(tourOn && follow) && !linked) controls.update();
   sendLink();
   if ((frame++ % 10) === 0) hud();
-  drawLabels();
+  drawLabels(); for (const t of tickers) t();
   if ((frame & 1) === 0) updateProbe();
   if (renderer.xr.isPresenting || LIGHT) renderer.render(scene, camera); else composer.render();
   if (mirror && renderer.xr.isPresenting) {   // the browser's own picture: true satellite heights and full brightness, same sky backdrop
