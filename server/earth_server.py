@@ -13,7 +13,7 @@ import argparse, json, os, socket, ssl, sys, threading, time, traceback, urllib.
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-UA = 'earth-live-local-server/1.0 (+https://github.com/scyto/earth-live)'
+UA = 'local-data-server/1.0'   # generic on purpose: names no person or project
 
 # name: (url, seconds between fetches, is JSON)
 FEEDS = {
@@ -21,7 +21,7 @@ FEEDS = {
     'aurora': ('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', 300, True),
     'kp':     ('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json', 600, True),
     'wind':   ('https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json', 120, True),
-    'gdacs':  ('https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP', 900, True),
+    'gdacs':  ('https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', 900, True),
     # CelesTrak asks clients not to fetch the same group more than once every two hours
     'tle':    ('https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle', 4 * 3600, False),
 }
