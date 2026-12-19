@@ -38,7 +38,7 @@ The server is optional. `web/` is a self-contained static site: serve it from an
 
 If the page is embedded somewhere that blocks outside requests, it shows the shipped snapshot and says so.
 
-Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Layers** in the control bar chooses what is drawn on the globe.
+Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Replay 24 h** rewinds a day and plays it back up to the present, and the speed buttons set how fast. Time never runs ahead of now, because earthquakes, weather and events cannot be predicted. **Layers** in the control bar chooses what is drawn on the globe.
 
 **Light up a city** takes any city or town in the world (for example `Kirkland, WA`), or `lat, lon`. Names outside the small built-in list are looked up with OpenStreetMap's Nominatim service, with Open-Meteo's geocoder as a fallback, so the text you type is sent to those services. Results are remembered in the browser.
 

@@ -179,12 +179,13 @@ body.light #floor{display:block}
 <section id="bot" class="panel">
   <div class="row">
     <span class="lbl">Time</span>
-    <button data-s="1" aria-pressed="true">Live</button>
-    <button data-s="60">1 min/s</button>
-    <button data-s="900">15 min/s</button>
-    <button data-s="3600">1 h/s</button>
-    <button data-s="0">Pause</button>
-    <button id="replay" title="Rewind 24 hours and replay earthquakes and their waves">Replay 24 h</button>
+    <button data-s="1" aria-pressed="true" title="Now">Live</button>
+    <button id="replay" aria-pressed="false" title="Rewind 24 hours and replay up to now: earthquakes and their waves, satellites, the sun and moon">Replay 24 h</button>
+    <span class="lbl" title="How fast the replay runs">at</span>
+    <button data-s="60" aria-pressed="false" title="Replay speed">1 min/s</button>
+    <button data-s="900" aria-pressed="false" title="Replay speed">15 min/s</button>
+    <button data-s="3600" aria-pressed="false" title="Replay speed">1 h/s</button>
+    <button data-s="0" aria-pressed="false">Pause</button>
     <span class="sep"></span>
     <button id="layB" aria-pressed="false" title="Choose what is drawn on the globe">Layers</button>
     <button id="tourB" aria-pressed="false">Tour</button>

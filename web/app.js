@@ -539,12 +539,22 @@ function drawLabels() {
 // ---------------------------------------------------------------- time
 let sim = Date.now(), speed = 1, A = astro(sim);
 const isLive = () => speed === 1 && Math.abs(sim - Date.now()) < 5000;
-document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => setSpeed(+b.dataset.s, b)));
+// Time only ever runs live or replays the past: the speed buttons set how fast the last 24 hours are replayed,
+// and a replay that catches up with the present goes back to live. Nothing is shown ahead of now, because
+// earthquakes, weather and events cannot be predicted.
+let replaySpeed = 3600;
 function setSpeed(s, b) {
-  if (s === 1 && b) sim = Date.now();
-  speed = s; document.querySelectorAll('[data-s]').forEach(x => x.setAttribute('aria-pressed', x === (b || document.querySelector(`[data-s="${s}"]`))));
+  if (s === 1) sim = Date.now();                                   // Live
+  else if (s > 1) { replaySpeed = s; if (sim > Date.now() - 5000) sim = Date.now() - 864e5; }   // a speed pressed while live starts the replay
+  speed = s; showSpeed();
 }
-$('replay').addEventListener('click', () => { sim = Date.now() - 864e5; setSpeed(3600); });
+function showSpeed() {
+  const rep = !isLive();
+  document.querySelectorAll('[data-s]').forEach(x => { const v = +x.dataset.s; x.setAttribute('aria-pressed', v === 1 ? !rep : v === 0 ? speed === 0 : rep && v === replaySpeed); });
+  $('replay').setAttribute('aria-pressed', rep);
+}
+document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => setSpeed(+b.dataset.s, b)));
+$('replay').addEventListener('click', () => { sim = Date.now() - 864e5; setSpeed(replaySpeed); });
 
 // ---------------------------------------------------------------- layers
 const LAYERS = [
@@ -719,7 +729,7 @@ function hud() {
   const live = isLive();
   $('live').className = 'live' + (live ? '' : ' sim');
   const off = (sim - Date.now()) / 36e5;
-  $('liveT').textContent = live ? 'Live' : speed === 0 ? 'Paused' : `Simulated${Math.abs(off) > 0.02 ? ` (${off > 0 ? '+' : ''}${off.toFixed(1)} h)` : ''}`;
+  $('liveT').textContent = live ? 'Live' : (speed === 0 ? 'Paused' : 'Replay') + (off < -0.02 ? ` (${-off >= 1 ? (-off).toFixed(1) + ' h' : Math.round(-off * 60) + ' min'} ago)` : '');
   $('date').textContent = fUTC.format(sim) + ' · your time ' + new Date(sim).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   $('clocks').innerHTML = CLOCKS.map((c, i) => { const mu = llv(c.lat, c.lon).applyMatrix4(spin.matrixWorld).dot(U.sun.value); return `<div><i class="dot" style="background:${mu > 0 ? '#ffc266' : mu > -0.1 ? '#c27a5a' : '#3a4a66'}"></i>${c.n}</div><span>${clockFmts[i].format(sim)}</span>`; }).join('');
   $('sunOver').textContent = sunPlace();
@@ -1136,6 +1146,8 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1), now = performance.now();
   const linked = DISPLAY && now - linkAt < 3000;   // a console page is driving this display
   sim += dt * 1000 * speed;
+  if (!linked && speed > 1 && sim >= Date.now()) setSpeed(1);   // the replay caught up with the present: back to live
+  if (!linked && (speed === 1 || sim > Date.now())) sim = Date.now();   // live is always the real clock, even if frames are slow
   U.time.value += dt;
   if (live) {
     U.wT.value = (sim - Date.parse(live.clouds_time || live.fetched)) / 36e5;
