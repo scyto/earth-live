@@ -12,6 +12,10 @@ A live, interactive 3D Earth in the browser, built with Three.js.
 
 Anything simulated or estimated is labelled as such on screen. This is not a warning service.
 
+
+<img width="2233" height="1100" alt="image" src="https://github.com/user-attachments/assets/5e4f26bb-8cdd-4dfe-9e8a-7225b4d53671" />
+
+
 ## Inspiration
 
 This project is inspired by [The World Right Now](https://theworldrightnow.live), a 24/7 livestream of the real planet
