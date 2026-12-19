@@ -998,21 +998,23 @@ function applyLive(L) {
   lastQKey = '';   // redraw the earthquake list
   stampLive();
 }
-let badKey = '';
+let badKey = '', tleAt = 0;
 function stampLive() {
   if (!live) return;
   const snap = new Date(live.fetched), hm = d => d.toISOString().slice(11, 16);
-  if (live.server) {
+  const f0 = live.server && live.server.feeds || {};
+  if (live.server && !(live.server.direct && !Object.values(f0).some(x => x.at))) {
     const f = live.server.feeds || {}, bad = Object.keys(f).filter(k => f[k].ok === false);
     const why = k => f[k].http ? 'HTTP ' + f[k].http : (f[k].kind || 'error');
     $('snap').textContent = `Live data, last update ${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.map(k => `${k} [${why(k)}]`).join(', ')})` : '');
     $('snap').title = bad.map(k => `${k}: ${f[k].error} · tried ${f[k].tried}, ${f[k].fails} in a row · showing data from ${f[k].at || 'the shipped snapshot'}`).join('\n');
     const key = bad.map(k => k + f[k].tried).join();
-    if (key !== badKey) { badKey = key; bad.forEach(k => console.warn(`[earth-live] feed "${k}" not reachable: ${f[k].error} (tried ${f[k].tried}, ${f[k].fails} in a row). Details: /api/status`)); }
+    if (key !== badKey) { badKey = key; bad.forEach(k => console.warn(`[earth-live] feed "${k}" not reachable: ${f[k].error} (tried ${f[k].tried}, ${f[k].fails} in a row). Details: ${live.server.direct ? 'window.earthFeeds in this console' : '/api/status'}`)); }
     const q = live.quakesFetched ? new Date(live.quakesFetched) : snap;
     $('qSrc').textContent = `USGS, magnitude 2.5 and up · updated ${ago(Date.now() - q)}`;
   } else {
-    $('snap').textContent = `Data snapshot ${snap.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    const blocked = live.server && Object.values(f0).some(x => x.ok === false);
+    $('snap').textContent = `Data snapshot ${snap.toISOString().slice(0, 16).replace('T', ' ')} UTC` + (blocked ? ' (live sources not reachable from this page)' : '');
     $('qSrc').textContent = `USGS, magnitude 2.5 and up · snapshot ${ago(Date.now() - snap)}`;
   }
 }
@@ -1027,13 +1029,96 @@ async function pollLive() {
     if (!down) { down = true; console.warn('[earth-live] data server not answering, keeping the last data:', err.message); $('snap').textContent = 'Data server not answering, showing the last data received'; }
   }
 }
+// ---------------------------------------------------------------- live data fetched by the page itself
+// Without the local data server (any static host, or a plain file server) the page fetches the public feeds
+// directly; every one of them allows requests from a web page. The last good copy of each feed is kept in the
+// browser's own storage (Cache Storage), so a reload or a source being down still shows the newest data seen.
+// window.earthFeeds shows the state of every feed.
+const r3 = x => Math.round(x * 1000) / 1000;
+const DIRECT = {
+  quakes: { url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson', every: 60,
+    conv: d => ({ quakes: d.features.filter(f => f.properties.mag != null).map(f => { const p = f.properties, [lon, lat, dep] = f.geometry.coordinates;
+      return [r3(lon), r3(lat), Math.round((dep || 0) * 10) / 10, Math.round(p.mag * 10) / 10, p.time, p.place || '', p.alert || '', p.tsunami || 0]; }).sort((a, b) => b[4] - a[4]),
+      quakesFetched: d.metadata && d.metadata.generated }) },
+  aurora: { url: 'https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', every: 300,
+    conv: d => { const grid = new Array(360 * 181).fill(0);
+      for (const [lon, lat, v] of d.coordinates) if (lon >= 0 && lon < 360 && lat >= -90 && lat <= 90) grid[(lat + 90) * 360 + lon] = v;
+      return { aurora: { obs: d['Observation Time'], fc: d['Forecast Time'], grid } }; } },
+  kp: { url: 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json', every: 600,
+    conv: d => { let rows;
+      if (Array.isArray(d[0])) { const ti = d[0].indexOf('time_tag'), ki = d[0].indexOf('Kp'); rows = d.slice(1).map(r => [r[ti], +r[ki]]); }
+      else rows = d.map(k => [k.time_tag, +k.Kp]);
+      if (!rows.length || rows.some(r => !isFinite(r[1]))) throw new Error('no Kp values');
+      return { kp: rows.slice(-16) }; } },
+  wind: { url: 'https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json', every: 120,
+    conv: d => { const w = Array.isArray(d) ? d[0] : d, v = +(w.proton_speed ?? w.WindSpeed); if (!isFinite(v)) throw new Error('no wind speed');
+      return { wind: { proton_speed: Math.round(v), time_tag: w.time_tag || w.TimeStamp || '' } }; } },
+  gdacs: { url: 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', every: 900,
+    conv: d => ({ events: d.features.filter(f => f.geometry.type === 'Point' && f.properties.eventtype !== 'EQ').map(f => { const p = f.properties, [lon, lat] = f.geometry.coordinates;
+      return [p.eventtype, p.name || '', p.alertlevel || '', r3(lon), r3(lat), p.fromdate || '', p.todate || '']; }) }) },
+  // CelesTrak asks for no more than one fetch of a group every two hours; new orbits are used from the next reload
+  tle: { url: 'https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle', every: 4 * 3600, text: true,
+    conv: t => { const l = t.split(/\r?\n/); let n = 0; for (let i = 1; i < l.length - 1; i++) if (l[i].startsWith('1 ') && l[i + 1].startsWith('2 ')) n++;
+      if (n < 1000) throw new Error(`only ${n} satellites in the reply`); return { tleText: t }; } },
+};
+const feedState = {}; window.earthFeeds = feedState;
+const feedStore = { c: null,
+  async open() { try { this.c = this.c || await caches.open('earth-live-feeds-v1'); } catch (e) { this.c = null; } return this.c; },
+  async get(n) { const c = await this.open(); if (!c) return null; const r = await c.match('/__feed/' + n); if (!r) return null;
+    return { at: +r.headers.get('x-at'), body: DIRECT[n].text ? await r.text() : await r.json() }; },
+  async put(n, raw, at) { const c = await this.open(); if (c) await c.put('/__feed/' + n, new Response(raw, { headers: { 'x-at': String(at) } })); } };
+function directMerge(part) {   // fold one converted feed into what is shown
+  const feeds = {}; for (const n in feedState) { const f = feedState[n]; feeds[n] = { at: f.at, ok: f.ok, kind: f.kind, http: f.http, error: f.error, tried: f.tried, fails: f.fails }; }
+  const times = Object.values(feedState).map(f => f.at).filter(Boolean).sort();
+  const L = { ...live, ...(part || {}), server: { direct: true, feeds } };
+  delete L.tleText;
+  if (times.length) L.fetched = times[times.length - 1];
+  if (part && Object.keys(part).some(k => k !== 'tleText')) applyLive(L); else { live = L; stampLive(); }
+}
+async function directFetch(n) {
+  const F = DIRECT[n], st = feedState[n], t0 = performance.now();
+  let http = null, stage = 'connect', raw = '';
+  try {
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 60000);
+    const r = await fetch(F.url, { signal: ctl.signal }); http = r.status;
+    if (!r.ok) { clearTimeout(to); throw Object.assign(new Error(`HTTP ${r.status} ${r.statusText}`), { kind: 'http' }); }
+    stage = 'read'; raw = await r.text(); clearTimeout(to);
+    stage = 'parse'; const part = F.conv(F.text ? raw : JSON.parse(raw));
+    Object.assign(st, { ok: true, at: new Date().toISOString(), http, error: null, kind: null, fails: 0, ms: Math.round(performance.now() - t0) });
+    feedStore.put(n, raw, Date.now()).catch(() => {});
+    directMerge(part);
+  } catch (err) {
+    // a browser hides why a cross-site request failed (no network, DNS, blocked by the page's rules), so those all read "network"
+    const kind = err.kind || (err.name === 'AbortError' ? 'timeout' : stage === 'parse' ? 'content' : 'network');
+    const error = kind === 'content' ? `unexpected content (${err.message}); starts: ${raw.slice(0, 80)}` : kind === 'timeout' ? `timed out during ${stage}` : err.message;
+    Object.assign(st, { ok: false, kind, http, error, tried: new Date().toISOString(), fails: (st.fails || 0) + 1, ms: Math.round(performance.now() - t0) });
+    directMerge(null);
+  }
+  st.due = Date.now() + (st.ok ? F.every : Math.min(F.every, 300)) * 1000;   // retry a failed feed sooner
+}
+async function startDirect() {
+  if (!live.clouds_time) live.clouds_time = live.fetched;   // the cloud photo keeps its own time once "fetched" starts moving
+  for (const n in DIRECT) feedState[n] = { ok: null, at: null, error: null, every_s: DIRECT[n].every, url: DIRECT[n].url, due: 0 };
+  const shipped = Date.parse(live.fetched);
+  for (const n in DIRECT) {   // start from what this browser saved last time, if it is newer than the shipped snapshot
+    if (n === 'tle') continue;   // handled at boot, before the satellites are built
+    try { const c = await feedStore.get(n); if (c && c.at > shipped) { feedState[n].at = new Date(c.at).toISOString(); feedState[n].ok = true; feedState[n].due = c.at + DIRECT[n].every * 1000; directMerge(DIRECT[n].conv(c.body)); } } catch (e) {}
+  }
+  if (tleAt) Object.assign(feedState.tle, { at: new Date(tleAt).toISOString(), ok: true, due: tleAt + DIRECT.tle.every * 1000 });
+  const tick = () => { for (const n in DIRECT) { const st = feedState[n]; if (!st.busy && Date.now() >= st.due) { st.busy = true; directFetch(n).finally(() => { st.busy = false; }); } } };
+  tick(); setInterval(tick, 5000);
+}
 (async () => {
   try {
-    const [L, stars, lines, tle] = await Promise.all([getFile('data/live.json', 'json'), getFile('data/stars.json', 'json'), getFile('data/constellations.json', 'json'), getFile('data/active.txt', 'text'), texReady]);
+    let [L, stars, lines, tle] = await Promise.all([getFile('data/live.json', 'json'), getFile('data/stars.json', 'json'), getFile('data/constellations.json', 'json'), getFile('data/active.txt', 'text'), texReady]);
     buildStars(stars, lines);
     applyLive(L);
+    if (!L.server) {   // no data server: use the orbits this browser saved last time, if any
+      try { const c = await feedStore.get('tle'); if (c && c.at > Date.parse(L.fetched)) { tle = c.body; tleAt = c.at; } } catch (e) {}
+    }
     worker.postMessage({ tle });
-    if (L.server) setInterval(pollLive, 60000);   // the local data server keeps live.json fresh; a plain file server or the hosted copy serves a fixed snapshot
+    if (L.server) setInterval(pollLive, 60000);   // the local data server keeps live.json fresh
+    else await startDirect();   // no data server: the page fetches the feeds itself
     if (L.wind_gfs) {
       new THREE.TextureLoader().load('tex/wind.png', t => { t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.wrapS = THREE.RepeatWrapping; U.wind.value = t; U.hasWind.value = 1; });
       wxKey = '';
