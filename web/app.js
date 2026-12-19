@@ -65,12 +65,31 @@ document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.01, 2000);
-const controls = new OrbitControls(camera, renderer.domElement);
+// Hologram mode (?holo): the Looking Glass library owns the real camera, so drag, zoom, tour and
+// fly-to drive a virtual camera instead, and the whole scene (root) is turned and scaled to match.
+const HOLO = new URLSearchParams(location.search).has('holo');
+const QS = new URLSearchParams(location.search), qnum = (k, d) => QS.has(k) ? +QS.get(k) : d;
+// Display mode (?display): the picture for a Hololuminescent Display or any second screen. Globe only on a
+// solid black background, no panels. It follows a normal page open in another window, which acts as the console.
+const DISPLAY = QS.has('display');
+// A Hololuminescent Display blends the picture over its lit box like a multiply layer: white is invisible and
+// lets the box show, dark pixels block it. So display mode draws on white by default (?bg=black for other screens).
+const LIGHT = DISPLAY && QS.get('bg') !== 'black';
+if (DISPLAY) document.body.classList.add('display');
+if (LIGHT) { document.body.classList.add('light'); renderer.setClearColor(QS.get('bg') ? '#' + QS.get('bg').replace(/[^0-9a-f]/gi, '') : 0xffffff, 1); }
+const root = new THREE.Group(); scene.add(root);
+// While a hologram is showing, the browser window gets its own ordinary picture of the scene from a second renderer,
+// because the Looking Glass library takes over the main canvas for the light field image.
+let mirror = null, mirrorCam = null, holoAim = null;
+const eyeCam = () => (mirror && renderer.xr.isPresenting) ? mirrorCam : camera;   // the camera the browser picture, labels and clicks go by
+const vcam = HOLO ? new THREE.PerspectiveCamera() : camera;
+const HOLO_DIST = 4.6;                       // virtual-camera distance at which the globe is at its base size
+const controls = new OrbitControls(vcam, renderer.domElement);
 Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, minDistance: 1.18, maxDistance: 14, enablePan: false, rotateSpeed: 0.45, zoomSpeed: 0.7 });
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.45, 0.82);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.35, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -94,11 +113,11 @@ const mgr = new THREE.LoadingManager();
 mgr.onProgress = (u, l) => { prog.tex = l; showProg(); };
 const tl = new THREE.TextureLoader(mgr), aniso = renderer.capabilities.getMaxAnisotropy();
 const tex = (f, srgb) => { const t = tl.load('tex/' + f); t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-const T = { day: tex('earth_atmos_2048.jpg', 1), night: tex('earth_lights_2048.jpg', 1), nrm: tex('earth_normal_2048.jpg'), spec: tex('earth_specular_2048.jpg'), cloud: tex('clouds_live.jpg') };
+const T = { day: tex('earth_day_4096.jpg', 1), night: tex('earth_lights_2048.jpg', 1), nrm: tex('earth_normal_2048.jpg'), spec: tex('earth_specular_2048.jpg'), cloud: tex('clouds_live.jpg') };
 const texReady = new Promise(r => { mgr.onLoad = r; });
 
 // ---------------------------------------------------------------- earth
-const spin = new THREE.Group(); scene.add(spin); // Earth-fixed frame, rotated by sidereal time
+const spin = new THREE.Group(); root.add(spin); // Earth-fixed frame, rotated by sidereal time
 const U = { sun: { value: new THREE.Vector3(1, 0, 0) }, cOn: { value: 1 }, time: { value: 0 }, wT: { value: 0 }, wOn: { value: 1 }, hasWind: { value: 0 }, wind: { value: null } };
 // Simulated cloud motion: a flow map built from the average wind belts (easterly trades,
 // mid-latitude westerlies, polar easterlies) plus slow eddies, applied to the real cloud photo.
@@ -122,7 +141,8 @@ const CLOUD_GLSL = `
     vec2 f = flowAt(uv)*P;
     float c0 = texture2D(t, uv - f*(ph0 - 0.5)).r, c1 = texture2D(t, uv - f*(ph1 - 0.5)).r;
     return mix(c0, c1, abs(ph0 - 0.5)*2.);
-  }`;
+  }
+  float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;
 const earthMat = new THREE.ShaderMaterial({
   uniforms: { sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud } },
   vertexShader: `
@@ -149,22 +169,25 @@ const earthMat = new THREE.ShaderMaterial({
       float dayMix = smoothstep(-0.10, 0.12, mu);
       vec3 albedo = texture2D(day, vUv).rgb;
       float water = texture2D(spec, vUv).r;
-      float c = pow(cloudAt(cloud, vUv), 1.5)*cOn;
-      float cs = cloudAt(cloud, vUv + 0.0018*vec2(-L.z, L.y))*cOn;   // offset sample = cloud shadow
+      float lum = dot(albedo, vec3(.3,.59,.11));
+      albedo = max(mix(vec3(lum), albedo, 1.3), 0.);                          // a little more colour
+      albedo = mix(albedo, albedo*vec3(0.55,0.85,1.5) + vec3(0.,0.004,0.02), water*0.55);   // deeper, bluer oceans
+      float c = cloudK(cloudAt(cloud, vUv))*cOn;
+      float cs = cloudK(cloudAt(cloud, vUv + 0.0018*vec2(-L.z, L.y)))*cOn;   // offset sample = cloud shadow
       vec3 sunCol = mix(vec3(1.0,0.5,0.25), vec3(1.0,0.97,0.93), smoothstep(-0.04, 0.14, mu));
       float ndl = max(dot(N, L), 0.);
-      vec3 col = albedo*sunCol*ndl*1.45*(1. - 0.5*cs) + albedo*0.006;
+      vec3 col = albedo*sunCol*ndl*1.35*(1. - 0.55*cs) + albedo*vec3(0.010,0.016,0.034) + vec3(0.0006,0.0012,0.003);   // night side keeps a faint blue surface
       vec3 H = normalize(L + V);
       float fr = 0.03 + 0.97*pow(1. - max(dot(Ng, V), 0.), 5.);
       float sp = pow(max(dot(mix(N, Ng, .8), H), 0.), 600.)*water*(1. - c);
       float sh = pow(max(dot(Ng, H), 0.), 40.)*water*(1. - c)*0.08;
-      col += sunCol*(sp*(1.8 + fr*3.) + sh)*smoothstep(0., 0.08, mu);
+      col += sunCol*(sp*(0.3 + fr*2.) + sh*0.35)*smoothstep(0., 0.08, mu);
       col += vec3(0.02,0.05,0.1)*water*fr*dayMix;
-      vec3 lights = pow(texture2D(night, vUv).rgb, vec3(1.4))*vec3(1.0,0.72,0.42)*3.0;
+      vec3 lights = pow(texture2D(night, vUv).rgb, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
       col += lights*(1. - dayMix)*(1. - 0.8*c);
       float rim = pow(1. - max(dot(Ng, V), 0.), 2.4);
-      vec3 sky = mix(vec3(1.0,0.38,0.12), vec3(0.25,0.52,1.0), smoothstep(-0.05, 0.35, mu));
-      col = mix(col, sky*1.1, rim*smoothstep(-0.22, 0.3, mu)*0.6);
+      vec3 sky = mix(vec3(1.0,0.42,0.16), vec3(0.36,0.62,1.0), smoothstep(-0.12, 0.06, mu));   // orange only along the day/night line
+      col = mix(col, sky*1.15, rim*smoothstep(-0.2, 0.2, mu)*0.65);
       gl_FragColor = vec4(col, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -180,13 +203,13 @@ const cloudMat = new THREE.ShaderMaterial({
   fragmentShader: `uniform sampler2D cloud; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;
     ${CLOUD_GLSL}
     void main(){
-      float a = pow(cloudAt(cloud, vUv), 1.5);
+      float a = cloudK(cloudAt(cloud, vUv));
       vec3 N = normalize(vN); float mu = dot(N, normalize(sun));
       float lit = smoothstep(-0.12, 0.3, mu);
       vec3 sunCol = mix(vec3(1.0,0.5,0.28), vec3(1.0), smoothstep(-0.02, 0.16, mu));
       vec3 V = normalize(cameraPosition - vP);
       float edge = smoothstep(0.0, 0.3, dot(N, V));
-      gl_FragColor = vec4(sunCol*lit*0.92 + vec3(0.003,0.005,0.01), a*cOn*mix(0.3, 0.88, edge));
+      gl_FragColor = vec4(sunCol*lit*(0.66 + 0.24*a) + vec3(0.006,0.010,0.020), a*cOn*mix(0.4, 0.97, edge));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
@@ -195,29 +218,46 @@ const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.005, 160, 80), cloudMat
 spin.add(clouds);
 
 const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.05, 128, 64), new THREE.ShaderMaterial({
-  uniforms: { sun: U.sun }, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { sun: U.sun, light: { value: 0 } }, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `varying vec3 vN, vP; void main(){ vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform vec3 sun; varying vec3 vN, vP;
+  fragmentShader: `uniform vec3 sun; uniform float light; varying vec3 vN, vP;
     void main(){
       vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
       float f = clamp(-dot(N, V), 0., 1.);
       float g = pow(clamp(f/0.31, 0., 1.), 3.2)*(1. - smoothstep(0.31, 0.5, f));
       float mu = dot(N, normalize(sun));
-      vec3 col = mix(vec3(1.0,0.35,0.1), vec3(0.3,0.6,1.0), smoothstep(-0.1, 0.4, mu));
-      gl_FragColor = vec4(col*g*smoothstep(-0.35, 0.25, mu)*1.7, 1.);
+      vec3 col = mix(vec3(1.0,0.4,0.14), vec3(0.42,0.68,1.0), smoothstep(-0.14, 0.04, mu));   // pale blue by day, orange only at the day/night line
+      float a = g*smoothstep(-0.3, 0.15, mu);
+      gl_FragColor = light > 0.5 ? vec4(col*0.9, clamp(a*1.1, 0., 1.)) : vec4(col*a*2.1, 1.);   // on white: a blue tint, not added light
     }`
 }));
-scene.add(atmo);
+root.add(atmo);
+if (LIGHT) { atmo.material.blending = THREE.NormalBlending; atmo.material.uniforms.light.value = 1; }
 
 // ---------------------------------------------------------------- sky: sun, moon, stars
 function glowTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); const g = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, s]) => g.addColorStop(o, s)); x.fillStyle = g; x.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([[0, '#fff'], [0.05, '#fff8e8'], [0.16, 'rgba(255,205,140,.4)'], [1, 'rgba(255,150,70,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 3, 3) }));
-sunSprite.scale.setScalar(60); scene.add(sunSprite);
-const moonLight = new THREE.DirectionalLight(0xffffff, 2.2); scene.add(moonLight);
+sunSprite.scale.setScalar(HOLO ? 0.55 : 60); root.add(sunSprite);
+if (LIGHT) sunSprite.visible = false;   // added light can't show on white
+const moonLight = new THREE.DirectionalLight(0xffffff, 2.2); root.add(moonLight);
 const moon = new THREE.Mesh(new THREE.SphereGeometry(1737 / RE, 48, 24), new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 1 }));
-scene.add(moon);
+root.add(moon);
 
-const starGroup = new THREE.Group(); scene.add(starGroup);
+const starGroup = new THREE.Group(); root.add(starGroup);
+if (DISPLAY && !QS.has('stars')) starGroup.visible = false;   // these displays want a solid background
+// In the hologram the stars are a flat backdrop: each one is projected along its direction onto a plane behind the globe,
+// so the whole sky sits at one depth (stars are effectively at infinity) instead of wrapping around the globe as a shell.
+const starU = { px: { value: DPR }, plane: { value: HOLO ? 1.5 : 0 } };
+const STAR_PROJ = `uniform float plane; varying float vK;
+  vec4 starPos(vec3 p){
+    vK = 1.;
+    if (plane <= 0.) return projectionMatrix*modelViewMatrix*vec4(p,1.);
+    mat3 R = mat3(viewMatrix);                        // viewer's orientation; shared by every view of the light field
+    vec3 d = R*normalize(mat3(modelMatrix)*p);        // star direction as the viewer sees it
+    if (d.z > -0.08) { vK = 0.; d.z = -0.08; }        // behind the viewer: dropped
+    vec3 q = vec3(d.xy*(plane*0.6/-d.z), -plane);     // 0.6 packs a wider patch of sky into the frame
+    return projectionMatrix*viewMatrix*vec4(q*R, 1.); // q*R = transpose(R)*q: the backdrop always faces the viewer, like a skybox
+  }`;
 function buildStars(arr, lines) {
   const n = arr.length / 4, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mag = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -230,29 +270,38 @@ function buildStars(arr, lines) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('mag', new THREE.BufferAttribute(mag, 1));
   starGroup.add(new THREE.Points(g, new THREE.ShaderMaterial({
-    uniforms: { px: { value: DPR } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: starU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `attribute float mag; attribute vec3 color; uniform float px; varying vec3 vC; varying float vA;
-      void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); gl_Position = projectionMatrix*mv;
-        float b = pow(10., -0.4*(mag - 1.0)); gl_PointSize = clamp(1.2 + 2.4*sqrt(b), 1.0, 5.5)*px;
-        vA = clamp(b*1.4 + 0.12, 0.12, 2.2); vC = color; }`,
-    fragmentShader: `varying vec3 vC; varying float vA;
-      void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = vec4(vC*vA*exp(-r*3.), 1.); }`
+      ${STAR_PROJ}
+      void main(){ gl_Position = starPos(position);
+        float b = pow(10., -0.4*(mag - 1.0)); gl_PointSize = clamp(1.5 + 2.6*sqrt(b), 1.5, 6.0)*px;
+        vA = clamp(b*1.6 + 0.3, 0.3, 2.4); vC = color; }`,
+    fragmentShader: `varying vec3 vC; varying float vA, vK;
+      void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1. || vK < .999) discard; gl_FragColor = vec4(vC*vA*exp(-r*3.), 1.); }`
   })));
   const lp = [];
   lines.forEach(seg => { for (let i = 0; i < seg.length - 1; i++) { const a = seg[i], b = seg[i + 1]; lp.push(...radec(a[0] * D2R, a[1] * D2R, 880).toArray(), ...radec(b[0] * D2R, b[1] * D2R, 880).toArray()); } });
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
-  constel = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5d7fa8, transparent: true, opacity: 0.22, depthWrite: false }));
+  constel = new THREE.LineSegments(lg, new THREE.ShaderMaterial({
+    uniforms: starU, transparent: true, depthWrite: false,
+    vertexShader: `${STAR_PROJ}
+      void main(){ gl_Position = starPos(position); }`,
+    fragmentShader: `varying float vK; void main(){ if (vK < .999) discard; gl_FragColor = vec4(0.365, 0.498, 0.659, 0.09);
+      #include <colorspace_fragment>
+    }`
+  }));
+  constel.frustumCulled = false;
   starGroup.add(constel);
   return n;
 }
 let constel = null;
 
 // ---------------------------------------------------------------- satellites
-const satU = { sun: U.sun, px: { value: DPR } };
+const satU = { sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 } };
 let satPts = null, satNames = [], satKinds = [], issIdx = -1, issInfo = null, satBusy = false, satN = 0;
-const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd479, transparent: true, opacity: 0.45 }));
+const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: LIGHT ? 0xc76a00 : 0xffd479, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
 issRing.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
-scene.add(issRing);
+root.add(issRing);
 const worker = new Worker('sat-worker.js');
 worker.onmessage = e => {
   const m = e.data;
@@ -263,19 +312,21 @@ worker.onmessage = e => {
     g.setAttribute('kind', new THREE.BufferAttribute(new Float32Array(m.kinds), 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 8);
     satPts = new THREE.Points(g, new THREE.ShaderMaterial({
-      uniforms: satU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: `attribute float kind; uniform vec3 sun; uniform float px; varying vec3 vC; varying float vA;
+      uniforms: satU, transparent: true, depthWrite: false, blending: LIGHT ? THREE.NormalBlending : THREE.AdditiveBlending,
+      vertexShader: `attribute float kind; uniform vec3 sun; uniform float px, squash, rs, sdim, pull; varying vec3 vC; varying float vA;
         void main(){
           if (dot(position, position) < 0.5) { gl_Position = vec4(2.,2.,2.,1.); return; }
-          vec4 w = modelMatrix*vec4(position,1.);
+          vec3 p = position;
+          if (squash > 0.5) { float r = length(p), h = r - 1.; p *= (1. + h/(1. + h*pull))/r; }   // high orbits pulled in to fit the display's depth
+          vec4 w = modelMatrix*vec4(p,1.);
           float d = dot(w.xyz, sun); float perp = length(w.xyz - d*sun);
-          float lit = (d > 0. || perp > 1.0) ? 1. : 0.12;
+          float lit = (d > 0. || perp > rs) ? 1. : 0.12;
           vC = kind < .5 ? vec3(.95,.97,1.) : kind < 1.5 ? vec3(.55,.7,1.) : kind < 2.5 ? vec3(.8,.6,1.) : kind < 3.5 ? vec3(1.,.84,.45) : vec3(.5,1.,.85);
-          vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45);
+          vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45)*sdim;   // dimmer in the hologram, where thousands of out-of-focus dots turn into haze
           gl_Position = projectionMatrix*viewMatrix*w;
           gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px;
         }`,
-      fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = vec4(vC*vA*(1. - r), 1.); }`
+      fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = ${LIGHT ? 'vec4(mix(vec3(.12,.3,.75), vC*.6, .35), clamp(vA*1.6, 0., .9)*(1. - r))' : 'vec4(vC*vA*(1. - r), 1.)'}; }`
     }));
     spin.add(satPts);
     const counts = [0, 0, 0, 0, 0]; satKinds.forEach(k => counts[k]++);
@@ -460,15 +511,15 @@ function addLabel(cls, pos, html, surface) {
 }
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 function occluded(p) { // is world point p hidden by the Earth from the camera?
-  const c = camera.position, d = tmp2.subVectors(p, c), len = d.length(); d.divideScalar(len);
-  const b = c.dot(d), cc = c.lengthSq() - 0.998; const disc = b * b - cc; if (disc < 0) return false;
+  const c = eyeCam().position, d = tmp2.subVectors(p, c), len = d.length(); d.divideScalar(len);
+  const b = c.dot(d), cc = c.lengthSq() - 0.998 * root.scale.x * root.scale.x; const disc = b * b - cc; if (disc < 0) return false;
   const t = -b - Math.sqrt(disc); return t > 0 && t < len - 1e-3;
 }
 function drawLabels() {
   for (const L of labels) {
     if (!L.on) { L.el.style.opacity = 0; continue; }
     const p = L.pos(); if (!p) { L.el.style.opacity = 0; continue; }
-    const hid = occluded(p); tmp.copy(p).project(camera);
+    const hid = occluded(p); tmp.copy(p).project(eyeCam());
     if (hid || tmp.z > 1) { L.el.style.opacity = 0; continue; }
     const h = L.html(); if (h !== L.last) { L.el.innerHTML = h; L.last = h; }
     L.el.style.opacity = 1;
@@ -505,27 +556,46 @@ $('layers').addEventListener('click', e => {
   const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on);
   layerOn[b.dataset.l] = on; LAYERS.find(l => l[0] === b.dataset.l)[3](on);
 });
+// ---------------------------------------------------------------- rotating cards
+// Each side shows one card at a time and moves on every few seconds. Hovering pauses it, a pip jumps to a card, "All" shows everything.
+const tickers = [];
+function rotate(host, cards, secs) {
+  host.classList.add('rot');
+  const pips = document.createElement('div'); pips.className = 'pips'; host.appendChild(pips);
+  let i = 0, hold = false, next = performance.now() + secs * 1000;
+  const btns = cards.map((c, k) => { const b = document.createElement('button'); b.appendChild(document.createElement('i')); b.title = c.querySelector('h2')?.firstChild?.textContent?.trim() || 'Card ' + (k + 1); b.setAttribute('aria-label', b.title); b.addEventListener('click', () => show(k)); pips.appendChild(b); return b; });
+  const all = document.createElement('button'); all.className = 'all'; all.textContent = 'All'; all.title = 'Show every card at once'; all.setAttribute('aria-pressed', false); pips.appendChild(all);
+  all.addEventListener('click', () => all.setAttribute('aria-pressed', host.classList.toggle('all')));
+  function show(k) { i = (k + cards.length) % cards.length; cards.forEach((c, j) => c.classList.toggle('on', j === i)); btns.forEach((b, j) => b.setAttribute('aria-pressed', j === i)); next = performance.now() + secs * 1000; }
+  host.addEventListener('pointerenter', () => hold = true); host.addEventListener('pointerleave', () => { hold = false; next = performance.now() + secs * 1000; });
+  tickers.push(() => { if (!hold && !host.classList.contains('all') && performance.now() > next) show(i + 1); });   // checked once a frame
+  show(0);
+}
+rotate($('tr'), [...$('tr').querySelectorAll(':scope > .card')], 14);
+rotate($('tl'), [$('sunCard'), $('clocksCard')], 20);
+$('layB').addEventListener('click', () => $('layB').setAttribute('aria-pressed', $('bot').classList.toggle('lay')));
 $('more').addEventListener('click', () => { const o = $('tr').classList.toggle('open'); $('more').setAttribute('aria-pressed', o); });
 
 // ---------------------------------------------------------------- camera flights + tour
 let flight = null, tourOn = false, tourIdx = -1, tourUntil = 0, follow = null;
 function flyTo(getDir, dist = 2.4, dur = 3.2, onDone) {
-  const from = camera.position.clone();
+  const from = vcam.position.clone();
   flight = { getDir, from, dist, t0: performance.now(), dur: reduce ? 0.01 : dur, onDone };
   controls.enabled = false;
 }
 function stepFlight(now) {
   if (!flight) return;
   const k = Math.min(1, (now - flight.t0) / 1000 / flight.dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-  const to = flight.getDir().clone().normalize();
+  const to = toInertial(flight.getDir()).normalize();
   const a = flight.from.clone().normalize(), r0 = flight.from.length();
   const dir = new THREE.Vector3().copy(a).lerp(to, e).normalize();
   if (a.dot(to) < -0.99) dir.copy(a).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * e);
   const r = r0 + (flight.dist - r0) * e + Math.sin(Math.PI * e) * 0.6 * (a.angleTo(to) / Math.PI);
-  camera.position.copy(dir.multiplyScalar(r)); camera.lookAt(0, 0, 0);
+  vcam.position.copy(dir.multiplyScalar(r)); vcam.lookAt(0, 0, 0);
   if (k >= 1) { const f = flight; flight = null; controls.enabled = true; f.onDone && f.onDone(); }
 }
 const worldOf = v => v.clone().applyMatrix4(spin.matrixWorld);
+const toInertial = v => root.worldToLocal(v.clone());   // world direction -> the frame the virtual camera orbits in
 function tourStops() {
   const s = [];
   const recent = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0];
@@ -561,7 +631,7 @@ renderer.domElement.addEventListener('pointermove', e => { px = e.clientX; py = 
 renderer.domElement.addEventListener('pointerleave', () => { px = -1; probe.style.display = 'none'; });
 function updateProbe() {
   if (px < 0 || flight) { probe.style.display = 'none'; return; }
-  mouse.set(px / innerWidth * 2 - 1, -(py / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  mouse.set(px / innerWidth * 2 - 1, -(py / innerHeight) * 2 + 1); ray.setFromCamera(mouse, eyeCam());
   const camD = camera.position.length();
   let txt = '';
   if (satPts && satPts.visible) {
@@ -673,32 +743,159 @@ $('here').addEventListener('submit', e => {
   flyTo(() => worldOf(llv(c.lat, c.lon)), 2.2);
 });
 
+// ---------------------------------------------------------------- Looking Glass
+if (HOLO) {
+  document.body.classList.add('holo');
+  camera.position.set(0, 0, HOLO_DIST); camera.lookAt(0, 0, 0);   // flat preview until the hologram starts
+  import('./lib/lookingglass/webxr.js').then(lg => {
+    const cfg = lg.LookingGlassConfig, q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d;
+    // The focal plane sits near the front face of the globe, so the side facing the viewer is the sharpest.
+    // The focus point is pushed from the globe's centre straight towards the viewer, wherever the display's own drag-to-orbit has put them.
+    let focus = num('focus', 0.55), fKey = '';
+    let diam = num('diam', 4.4); const sph = new THREE.Spherical();
+    cfg.targetDiam = diam;
+    const aim = () => {
+      // Dragging or scrolling on the display's own window used to move a second, separate camera, so the hologram and the
+      // browser drifted apart. Those gestures are now handed to the one shared orbit, and the library's camera stays put.
+      if (cfg.trackballX || cfg.trackballY) {
+        sph.setFromVector3(vcam.position);
+        sph.theta += cfg.trackballX; sph.phi = Math.min(Math.PI - 0.05, Math.max(0.05, sph.phi - cfg.trackballY));
+        vcam.position.setFromSpherical(sph); vcam.lookAt(0, 0, 0);
+        cfg.trackballX = 0; cfg.trackballY = 0;
+      }
+      if (Math.abs(cfg.targetDiam - diam) > 1e-6) {
+        const d = Math.min(controls.maxDistance, Math.max(controls.minDistance, vcam.position.length() * cfg.targetDiam / diam));
+        vcam.position.setLength(d); cfg.targetDiam = diam;
+      }
+      const tx = cfg.trackballX, ty = cfg.trackballY, key = focus + '|' + tx + '|' + ty;
+      if (key === fKey) return; fKey = key;
+      cfg.targetX = focus * Math.cos(ty) * Math.sin(tx); cfg.targetY = focus * Math.sin(ty); cfg.targetZ = focus * Math.cos(ty) * Math.cos(tx);
+    };
+    aim(); holoAim = aim;
+    cfg.targetDiam = diam;                // frame height at the focal plane; the globe is 2 units across
+    cfg.fovy = num('fov', 14) * D2R;
+    cfg.depthiness = num('depth', 0.7);                // gentle depth keeps the whole globe inside the display's sharp range
+    renderer.toneMappingExposure = num('exp', 0.85);
+    // live tuning panel: every slider applies straight away, and the link below it reproduces the current look
+    const tune = [
+      ['focus', 'Focus plane', -1, 1.5, 0.01, focus, v => { focus = v; aim(); }, 'Where the sharpest slice sits. 0 is the globe centre, 1 its front face.'],
+      ['depth', 'Depth', 0.1, 2, 0.01, cfg.depthiness, v => cfg.depthiness = v, 'How strongly the scene is stretched front to back.'],
+      ['diam', 'Frame size', 2, 8, 0.05, cfg.targetDiam, v => { diam = v; cfg.targetDiam = v; }, 'Smaller makes the globe bigger.'],
+      ['fov', 'Field of view', 5, 40, 0.5, cfg.fovy / D2R, v => cfg.fovy = v * D2R, 'Degrees. Wider gives more perspective.'],
+      ['exp', 'Exposure', 0.3, 1.5, 0.01, renderer.toneMappingExposure, v => renderer.toneMappingExposure = v, 'Overall brightness.'],
+      ['sat', 'Satellite brightness', 0, 1, 0.01, num('sat', satU.sdim.value), v => satU.sdim.value = v, '0 hides the satellites.'],
+      ['pull', 'Satellite pull-in', 0, 12, 0.1, num('pull', satU.pull.value), v => satU.pull.value = v, 'Higher keeps high orbits closer to the globe. 0 is true scale.'],
+      ['stars', 'Star backdrop depth', 1.1, 6, 0.05, num('stars', 1.5), v => starU.plane.value = v, 'The stars are a flat backdrop. This is how far behind the globe centre it sits.']
+    ];
+    const panel = document.createElement('div'); panel.id = 'tune';
+    const head = document.createElement('div'); head.className = 'th'; head.textContent = 'Hologram tuning'; head.title = 'Click to fold away'; panel.appendChild(head);
+    head.addEventListener('click', () => document.body.classList.toggle('tuning'));
+    document.body.classList.add('tuning');
+    const link = document.createElement('input'); link.readOnly = true; link.className = 'tl';
+    const vals = {}, defs = {};
+    const refresh = () => { link.value = location.origin + location.pathname + '?holo&' + tune.map(t => t[0] + '=' + vals[t[0]]).join('&'); };
+    const rows = tune.map(([k, label, min, max, step, v0, apply, tip]) => {
+      const row = document.createElement('label'); row.title = tip;
+      const name = document.createElement('span'); name.textContent = label;
+      const out = document.createElement('b');
+      const r = document.createElement('input'); r.type = 'range'; r.min = min; r.max = max; r.step = step;
+      const set = v => { v = Math.round(v / step) * step; vals[k] = +v.toFixed(2); r.value = v; out.textContent = vals[k]; apply(v); refresh(); };
+      r.addEventListener('input', () => set(+r.value));
+      row.append(name, r, out); panel.appendChild(row);
+      defs[k] = v0; set(v0);
+      return set;
+    });
+    const foot = document.createElement('div'); foot.className = 'tf';
+    const reset = document.createElement('button'); reset.textContent = 'Reset';
+    reset.addEventListener('click', () => tune.forEach((t, i) => rows[i](defs[t[0]])));
+    const copy = document.createElement('button'); copy.textContent = 'Copy link';
+    copy.addEventListener('click', () => { link.select(); navigator.clipboard?.writeText(link.value).then(() => { copy.textContent = 'Copied'; setTimeout(() => copy.textContent = 'Copy link', 1200); }).catch(() => {}); });
+    foot.append(reset, copy); panel.append(link, foot);
+    document.body.appendChild(panel);
+    // view count and quilt size are left to the library, which picks them from the connected display's serial
+    new lg.LookingGlassWebXRPolyfill();
+    window.lookingGlassConfig = cfg;                  // for tuning from the console
+    renderer.xr.enabled = true;
+    const b = document.createElement('button'); b.id = 'holoBtn'; b.textContent = 'Show on Looking Glass';
+    const start = async () => {
+      try {
+        const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+        await renderer.xr.setSession(session);
+        b.textContent = 'Stop hologram';
+        if (!mirror && !q.has('nomirror')) {
+          mirror = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+          mirror.setPixelRatio(DPR); mirror.toneMapping = renderer.toneMapping;
+          mirror.domElement.id = 'mirror'; renderer.domElement.after(mirror.domElement);
+          mirrorCam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 6000);
+          mirrorCam.position.set(0, 0, HOLO_DIST); mirrorCam.lookAt(0, 0, 0); mirrorCam.updateMatrixWorld(true);
+        }
+        if (mirror) { mirror.setSize(innerWidth, innerHeight); mirror.domElement.style.display = 'block'; }
+        session.addEventListener('end', () => { b.textContent = 'Show on Looking Glass'; if (mirror) { mirror.domElement.style.display = 'none'; renderer.setSize(innerWidth, innerHeight); } camera.position.set(0, 0, HOLO_DIST); camera.lookAt(0, 0, 0); camera.fov = 32; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+      } catch (err) { console.error('Could not start the hologram', err); b.textContent = 'Looking Glass not found. Is Bridge running?'; }
+    };
+    b.addEventListener('click', () => { const s = renderer.xr.getSession(); if (s) s.end(); else start(); });
+    document.body.appendChild(b);
+    if (q.has('auto')) start();
+  }).catch(err => { console.error('Looking Glass library failed to load', err); });
+}
+
+// ---------------------------------------------------------------- display mode framing + console link
+function frameDisplay() {
+  if (!DISPLAY) return;
+  const aspect = innerWidth / innerHeight, fill = qnum('fill', 0.72);          // share of the short side the globe covers at the home distance
+  const globeTan = Math.tan(Math.asin(1 / HOLO_DIST)), halfV = Math.tan(16 * D2R);
+  camera.zoom = qnum('zoom', Math.min(aspect, 1) * halfV * fill / globeTan);
+  if (LIGHT) { const f = $('floor'); f.style.top = (qnum('floor', 0.9) * 100) + '%'; if (QS.get('shadow') === '0') f.style.display = 'none'; }   // soft shadow on the box floor
+  const y = qnum('y', 0);                                                       // move the globe up (+) or down (-), as a share of the height
+  if (y) camera.setViewOffset(innerWidth, innerHeight, 0, y * innerHeight, innerWidth, innerHeight); else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
+if (DISPLAY) addEventListener('dblclick', () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); });
+const link = 'BroadcastChannel' in self ? new BroadcastChannel('earth-live') : null;
+let linkAt = -1e9;
+if (link && DISPLAY) link.onmessage = e => {
+  const m = e.data; if (!m || !m.p) return;
+  linkAt = performance.now();
+  vcam.position.fromArray(m.p); vcam.lookAt(0, 0, 0);
+  sim = m.sim; speed = m.speed;
+  for (const [k, , , fn] of LAYERS) if (k in m.layers && layerOn[k] !== m.layers[k]) { layerOn[k] = m.layers[k]; if (k !== 'stars' || QS.has('stars')) fn(m.layers[k]); }
+  for (const c of m.lit) if (!lit.some(x => x.n === c.n)) { lit.push(c); addCity(c, false); }
+};
+function sendLink() {
+  if (!link || DISPLAY) return;
+  const layers = {}; for (const [k] of LAYERS) layers[k] = layerOn[k] !== false;
+  link.postMessage({ p: vcam.position.toArray(), sim, speed, layers, lit });
+}
+
 // ---------------------------------------------------------------- resize
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { if (mirror) { mirror.setSize(innerWidth, innerHeight); mirrorCam.aspect = innerWidth / innerHeight; mirrorCam.updateProjectionMatrix(); } camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); frameDisplay(); if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); } });
 
 // ---------------------------------------------------------------- boot
 function placeScene() {
   A = astro(sim);
   spin.rotation.y = A.gmst;
   spin.updateMatrixWorld(true);
-  const s = radec(A.sRa, A.sDec); U.sun.value.copy(s);
-  sunSprite.position.copy(s).multiplyScalar(700);
-  moon.position.copy(radec(A.mRa, A.mDec, A.mDist / RE));
+  const s = radec(A.sRa, A.sDec); U.sun.value.copy(s).applyQuaternion(root.quaternion);   // shaders light in world space
+  sunSprite.position.copy(s).multiplyScalar(HOLO ? 2.0 : 700);
+  moon.position.copy(radec(A.mRa, A.mDec, HOLO ? 1.75 : A.mDist / RE));
+  sunSprite.userData.dir = s.clone(); moon.userData.dir = moon.position.clone();
   moonLight.position.copy(moon.position).add(s.clone().multiplyScalar(10)); moonLight.target = moon;
 }
-const sunL = addLabel('sun', () => sunSprite.position, () => `<b>Sun</b><em>${(A.sAU * 149.598).toFixed(1)} million km</em>`);
-addLabel('moon', () => moon.position, () => `<b>Moon</b><em>${Math.round(A.illum * 100)}% lit · ${Math.round(A.mDist / 1000)},000 km</em>`);
+const sunL = addLabel('sun', () => sunSprite.getWorldPosition(new THREE.Vector3()), () => `<b>Sun</b><em>${(A.sAU * 149.598).toFixed(1)} million km</em>`);
+const moonTag = addLabel('moon', () => moon.getWorldPosition(new THREE.Vector3()), () => `<b>Moon</b><em>${Math.round(A.illum * 100)}% lit · ${Math.round(A.mDist / 1000)},000 km</em>`);
 addLabel('iss', () => issPos(), () => `<b>ISS</b>`);
 addLabel('q', () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? worldOf(st.v) : null; },
   () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? `<b>M${st.mag.toFixed(1)}</b><em>${esc(st.place.replace(/^.* of /, ''))}</em>` : ''; }, true);
 
+const _bp = new THREE.Vector3(), _vs = new THREE.Vector3(), _vq = new THREE.Quaternion(), _vqi = new THREE.Quaternion();
 placeScene();
+frameDisplay();
 { // opening shot: two thirds on the night side, the lit crescent toward the sun
   const s = U.sun.value.clone(), side = new THREE.Vector3(0, 1, 0).cross(s).normalize();
-  const ang = location.hash === '#sunside' ? 25 : 118;
+  const ang = location.hash === '#sunside' ? 25 : DISPLAY ? 40 : 118;   // displays open on the sunlit side
   const dir = s.clone().multiplyScalar(Math.cos(ang * D2R)).add(side.multiplyScalar(Math.sin(ang * D2R))).normalize();
-  dir.y += 0.28; camera.position.copy(dir.normalize().multiplyScalar(4.6)); camera.lookAt(0, 0, 0);
-  if (location.hash === '#aurora') { camera.position.copy(llv(55, 60).applyMatrix4(spin.matrixWorld).multiplyScalar(3.4)); camera.lookAt(0, 0, 0); }
+  dir.y += 0.28; vcam.position.copy(dir.normalize().multiplyScalar(4.6)); vcam.lookAt(0, 0, 0);
+  if (location.hash === '#aurora') { vcam.position.copy(llv(55, 60).applyMatrix4(spin.matrixWorld).multiplyScalar(3.4)); vcam.lookAt(0, 0, 0); }
 }
 
 let live = null;
@@ -730,9 +927,30 @@ let live = null;
 const clock = new THREE.Clock(); let frame = 0, idleT = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1), now = performance.now();
+  const linked = DISPLAY && now - linkAt < 3000;   // a console page is driving this display
   sim += dt * 1000 * speed;
   U.time.value += dt;
   if (live) U.wT.value = (sim - Date.parse(live.fetched)) / 36e5;
+  if (HOLO) {
+    if (holoAim) holoAim();
+    root.quaternion.copy(vcam.quaternion).invert();
+    root.scale.setScalar(HOLO_DIST / vcam.position.length());
+    root.updateMatrixWorld(true);
+    satU.rs.value = root.scale.x;
+    // Sun and Moon share the stars' flat backdrop: far enough away to count as infinity next to the globe
+    const back = (obj, dir, size) => {
+      if (!dir) return;
+      const d = _bp.copy(dir).normalize().applyQuaternion(root.quaternion).applyQuaternion(_vqi);
+      obj.visible = d.z < -0.08 && !(obj === sunSprite && LIGHT);
+      if (!obj.visible) return;
+      const k = starU.plane.value;
+      obj.position.set(d.x * k * 0.6 / -d.z, d.y * k * 0.6 / -d.z, -k).applyQuaternion(_vq); root.worldToLocal(obj.position);
+      obj.scale.setScalar(size / root.scale.x);
+    };
+    const vc = renderer.xr.isPresenting ? (renderer.xr.getCamera().cameras[0] || camera) : camera;   // the viewer's orientation, including the display's own drag-to-orbit
+    vc.matrixWorld.decompose(_bp, _vq, _vs); _vqi.copy(_vq).invert();
+    back(sunSprite, sunSprite.userData.dir, 0.55); back(moon, moon.userData.dir, 0.3); moonTag.on = moon.visible;
+  }
   placeScene();
   requestSats();
   // quake ages + seismic waves
@@ -747,14 +965,25 @@ renderer.setAnimationLoop(() => {
     }
   }
   if (tourOn && !flight) {
-    if (follow) { const p = follow.dir(); if (p) camera.position.lerp(p.clone().normalize().multiplyScalar(follow.dist || 1.9), 0.04); camera.lookAt(0, 0, 0); }
+    if (follow) { const p = follow.dir(); if (p) vcam.position.lerp(toInertial(p).normalize().multiplyScalar(follow.dist || 1.9), 0.04); vcam.lookAt(0, 0, 0); }
     if (now > tourUntil) nextStop();
   }
   stepFlight(now);
   controls.autoRotate = !reduce && !tourOn && now - lastTouch > 20000; controls.autoRotateSpeed = 0.17; // one calm turn every ~6 minutes when idle
-  if (!flight && !(tourOn && follow)) controls.update();
+  if (!flight && !(tourOn && follow) && !linked) controls.update();
+  sendLink();
   if ((frame++ % 10) === 0) hud();
-  drawLabels();
+  drawLabels(); for (const t of tickers) t();
   if ((frame & 1) === 0) updateProbe();
-  composer.render();
+  if (renderer.xr.isPresenting || LIGHT) renderer.render(scene, camera); else composer.render();
+  if (mirror && renderer.xr.isPresenting) {   // the browser's own picture: true satellite heights and full brightness, same sky backdrop
+    const sq = satU.squash.value, sd = satU.sdim.value;
+    satU.squash.value = 0; satU.sdim.value = 1; satU.px.value = DPR;
+    // same eye point as the hologram's centre view (same field of view and distance), enlarged so the globe fills the window
+    const lc = window.lookingGlassConfig, fd = 0.5 * lc.targetDiam / Math.tan(0.5 * lc.fovy);
+    mirrorCam.fov = lc.fovy / D2R; mirrorCam.zoom = 1.7; mirrorCam.far = fd + 50; mirrorCam.near = Math.max(0.05, fd - 20);
+    mirrorCam.position.set(0, 0, fd); mirrorCam.lookAt(0, 0, 0); mirrorCam.updateProjectionMatrix(); mirrorCam.updateMatrixWorld(true);
+    mirror.toneMappingExposure = 1; mirror.render(scene, mirrorCam);
+    satU.squash.value = sq; satU.sdim.value = sd;
+  }   // post-processing can't run inside an XR session
 });
