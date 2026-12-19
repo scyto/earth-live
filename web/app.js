@@ -80,7 +80,7 @@ if (LIGHT) { document.body.classList.add('light'); renderer.setClearColor(QS.get
 const root = new THREE.Group(); scene.add(root);
 // While a hologram is showing, the browser window gets its own ordinary picture of the scene from a second renderer,
 // because the Looking Glass library takes over the main canvas for the light field image.
-let mirror = null, mirrorCam = null;
+let mirror = null, mirrorCam = null, holoAim = null;
 const eyeCam = () => (mirror && renderer.xr.isPresenting) ? mirrorCam : camera;   // the camera the browser picture, labels and clicks go by
 const vcam = HOLO ? new THREE.PerspectiveCamera() : camera;
 const HOLO_DIST = 4.6;                       // virtual-camera distance at which the globe is at its base size
@@ -727,15 +727,22 @@ if (HOLO) {
   camera.position.set(0, 0, HOLO_DIST); camera.lookAt(0, 0, 0);   // flat preview until the hologram starts
   import('./lib/lookingglass/webxr.js').then(lg => {
     const cfg = lg.LookingGlassConfig, q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d;
-    cfg.targetX = 0; cfg.targetY = 0;
-    cfg.targetZ = num('focus', 0.55);                 // focal plane sits near the front face of the globe, so the side facing the viewer is the sharpest
+    // The focal plane sits near the front face of the globe, so the side facing the viewer is the sharpest.
+    // The focus point is pushed from the globe's centre straight towards the viewer, wherever the display's own drag-to-orbit has put them.
+    let focus = num('focus', 0.55), fKey = '';
+    const aim = () => {
+      const tx = cfg.trackballX, ty = cfg.trackballY, key = focus + '|' + tx + '|' + ty;
+      if (key === fKey) return; fKey = key;
+      cfg.targetX = focus * Math.cos(ty) * Math.sin(tx); cfg.targetY = focus * Math.sin(ty); cfg.targetZ = focus * Math.cos(ty) * Math.cos(tx);
+    };
+    aim(); holoAim = aim;
     cfg.targetDiam = num('diam', 4.4);                // frame height at the focal plane; the globe is 2 units across
     cfg.fovy = num('fov', 14) * D2R;
     cfg.depthiness = num('depth', 0.7);                // gentle depth keeps the whole globe inside the display's sharp range
     renderer.toneMappingExposure = num('exp', 0.85);
     // live tuning panel: every slider applies straight away, and the link below it reproduces the current look
     const tune = [
-      ['focus', 'Focus plane', -1, 1.5, 0.01, cfg.targetZ, v => cfg.targetZ = v, 'Where the sharpest slice sits. 0 is the globe centre, 1 its front face.'],
+      ['focus', 'Focus plane', -1, 1.5, 0.01, focus, v => { focus = v; aim(); }, 'Where the sharpest slice sits. 0 is the globe centre, 1 its front face.'],
       ['depth', 'Depth', 0.1, 2, 0.01, cfg.depthiness, v => cfg.depthiness = v, 'How strongly the scene is stretched front to back.'],
       ['diam', 'Frame size', 2, 8, 0.05, cfg.targetDiam, v => cfg.targetDiam = v, 'Smaller makes the globe bigger.'],
       ['fov', 'Field of view', 5, 40, 0.5, cfg.fovy / D2R, v => cfg.fovy = v * D2R, 'Degrees. Wider gives more perspective.'],
@@ -889,6 +896,7 @@ renderer.setAnimationLoop(() => {
   U.time.value += dt;
   if (live) U.wT.value = (sim - Date.parse(live.fetched)) / 36e5;
   if (HOLO) {
+    if (holoAim) holoAim();
     root.quaternion.copy(vcam.quaternion).invert();
     root.scale.setScalar(HOLO_DIST / vcam.position.length());
     root.updateMatrixWorld(true);
