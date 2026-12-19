@@ -89,7 +89,7 @@ Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, minDistance:
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.45, 0.82);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.35, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -113,7 +113,7 @@ const mgr = new THREE.LoadingManager();
 mgr.onProgress = (u, l) => { prog.tex = l; showProg(); };
 const tl = new THREE.TextureLoader(mgr), aniso = renderer.capabilities.getMaxAnisotropy();
 const tex = (f, srgb) => { const t = tl.load('tex/' + f); t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-const T = { day: tex('earth_atmos_2048.jpg', 1), night: tex('earth_lights_2048.jpg', 1), nrm: tex('earth_normal_2048.jpg'), spec: tex('earth_specular_2048.jpg'), cloud: tex('clouds_live.jpg') };
+const T = { day: tex('earth_day_4096.jpg', 1), night: tex('earth_lights_2048.jpg', 1), nrm: tex('earth_normal_2048.jpg'), spec: tex('earth_specular_2048.jpg'), cloud: tex('clouds_live.jpg') };
 const texReady = new Promise(r => { mgr.onLoad = r; });
 
 // ---------------------------------------------------------------- earth
@@ -141,7 +141,8 @@ const CLOUD_GLSL = `
     vec2 f = flowAt(uv)*P;
     float c0 = texture2D(t, uv - f*(ph0 - 0.5)).r, c1 = texture2D(t, uv - f*(ph1 - 0.5)).r;
     return mix(c0, c1, abs(ph0 - 0.5)*2.);
-  }`;
+  }
+  float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;
 const earthMat = new THREE.ShaderMaterial({
   uniforms: { sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud } },
   vertexShader: `
@@ -168,22 +169,25 @@ const earthMat = new THREE.ShaderMaterial({
       float dayMix = smoothstep(-0.10, 0.12, mu);
       vec3 albedo = texture2D(day, vUv).rgb;
       float water = texture2D(spec, vUv).r;
-      float c = pow(cloudAt(cloud, vUv), 1.5)*cOn;
-      float cs = cloudAt(cloud, vUv + 0.0018*vec2(-L.z, L.y))*cOn;   // offset sample = cloud shadow
+      float lum = dot(albedo, vec3(.3,.59,.11));
+      albedo = max(mix(vec3(lum), albedo, 1.3), 0.);                          // a little more colour
+      albedo = mix(albedo, albedo*vec3(0.55,0.85,1.5) + vec3(0.,0.004,0.02), water*0.55);   // deeper, bluer oceans
+      float c = cloudK(cloudAt(cloud, vUv))*cOn;
+      float cs = cloudK(cloudAt(cloud, vUv + 0.0018*vec2(-L.z, L.y)))*cOn;   // offset sample = cloud shadow
       vec3 sunCol = mix(vec3(1.0,0.5,0.25), vec3(1.0,0.97,0.93), smoothstep(-0.04, 0.14, mu));
       float ndl = max(dot(N, L), 0.);
-      vec3 col = albedo*sunCol*ndl*1.45*(1. - 0.5*cs) + albedo*0.006;
+      vec3 col = albedo*sunCol*ndl*1.35*(1. - 0.55*cs) + albedo*vec3(0.010,0.016,0.034) + vec3(0.0006,0.0012,0.003);   // night side keeps a faint blue surface
       vec3 H = normalize(L + V);
       float fr = 0.03 + 0.97*pow(1. - max(dot(Ng, V), 0.), 5.);
       float sp = pow(max(dot(mix(N, Ng, .8), H), 0.), 600.)*water*(1. - c);
       float sh = pow(max(dot(Ng, H), 0.), 40.)*water*(1. - c)*0.08;
-      col += sunCol*(sp*(1.8 + fr*3.) + sh)*smoothstep(0., 0.08, mu);
+      col += sunCol*(sp*(0.3 + fr*2.) + sh*0.35)*smoothstep(0., 0.08, mu);
       col += vec3(0.02,0.05,0.1)*water*fr*dayMix;
-      vec3 lights = pow(texture2D(night, vUv).rgb, vec3(1.4))*vec3(1.0,0.72,0.42)*3.0;
+      vec3 lights = pow(texture2D(night, vUv).rgb, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
       col += lights*(1. - dayMix)*(1. - 0.8*c);
       float rim = pow(1. - max(dot(Ng, V), 0.), 2.4);
-      vec3 sky = mix(vec3(1.0,0.38,0.12), vec3(0.25,0.52,1.0), smoothstep(-0.05, 0.35, mu));
-      col = mix(col, sky*1.1, rim*smoothstep(-0.22, 0.3, mu)*0.6);
+      vec3 sky = mix(vec3(1.0,0.42,0.16), vec3(0.36,0.62,1.0), smoothstep(-0.12, 0.06, mu));   // orange only along the day/night line
+      col = mix(col, sky*1.15, rim*smoothstep(-0.2, 0.2, mu)*0.65);
       gl_FragColor = vec4(col, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -199,13 +203,13 @@ const cloudMat = new THREE.ShaderMaterial({
   fragmentShader: `uniform sampler2D cloud; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;
     ${CLOUD_GLSL}
     void main(){
-      float a = pow(cloudAt(cloud, vUv), 1.5);
+      float a = cloudK(cloudAt(cloud, vUv));
       vec3 N = normalize(vN); float mu = dot(N, normalize(sun));
       float lit = smoothstep(-0.12, 0.3, mu);
       vec3 sunCol = mix(vec3(1.0,0.5,0.28), vec3(1.0), smoothstep(-0.02, 0.16, mu));
       vec3 V = normalize(cameraPosition - vP);
       float edge = smoothstep(0.0, 0.3, dot(N, V));
-      gl_FragColor = vec4(sunCol*lit*0.92 + vec3(0.003,0.005,0.01), a*cOn*mix(0.3, 0.88, edge));
+      gl_FragColor = vec4(sunCol*lit*(0.66 + 0.24*a) + vec3(0.006,0.010,0.020), a*cOn*mix(0.4, 0.97, edge));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
@@ -222,9 +226,9 @@ const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.05, 128, 64), new THREE.S
       float f = clamp(-dot(N, V), 0., 1.);
       float g = pow(clamp(f/0.31, 0., 1.), 3.2)*(1. - smoothstep(0.31, 0.5, f));
       float mu = dot(N, normalize(sun));
-      vec3 col = mix(vec3(1.0,0.35,0.1), vec3(0.3,0.6,1.0), smoothstep(-0.1, 0.4, mu));
-      float a = g*smoothstep(-0.35, 0.25, mu);
-      gl_FragColor = light > 0.5 ? vec4(col*0.9, clamp(a*1.1, 0., 1.)) : vec4(col*a*1.7, 1.);   // on white: a blue tint, not added light
+      vec3 col = mix(vec3(1.0,0.4,0.14), vec3(0.42,0.68,1.0), smoothstep(-0.14, 0.04, mu));   // pale blue by day, orange only at the day/night line
+      float a = g*smoothstep(-0.3, 0.15, mu);
+      gl_FragColor = light > 0.5 ? vec4(col*0.9, clamp(a*1.1, 0., 1.)) : vec4(col*a*2.1, 1.);   // on white: a blue tint, not added light
     }`
 }));
 root.add(atmo);
