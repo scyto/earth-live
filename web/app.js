@@ -149,12 +149,20 @@ const CLOUD_GLSL = `
   }
   float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;
 T.cloud.wrapS = THREE.RepeatWrapping;
+// recent earthquakes, shared by the wave rings and the surface ripple: xyz = epicentre direction, w = magnitude; qa = age in seconds (-1 = unused)
+const MAXW = 24;
+const quakeU = { qp: { value: Array.from({ length: MAXW }, () => new THREE.Vector4()) }, qa: { value: new Float32Array(MAXW).fill(-1) } };
+// Rings and ripples reach roughly as far as the quake could be felt, and last as long as the waves take to get there:
+// about 200 km and a minute at M5, 600 km and 3 minutes at M6, 2,000 km and 9 minutes at M7, the whole globe near M9.
+const QUAKE_GLSL = `
+  float quakeReach(float m){ return clamp(pow(10., 0.5*m - 0.2)/111., 2., 180.); }
+  float quakeAng(vec3 n, vec3 q){ return degrees(2.*asin(min(1., length(n - q)*0.5))); }`;
 const earthMat = new THREE.ShaderMaterial({
-  uniforms: { sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud } },
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud } },
   vertexShader: `
-    varying vec2 vUv; varying vec3 vN, vT, vB, vP;
+    varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     void main(){
-      vUv = uv;
+      vUv = uv; vO = position;
       vec3 n = normalize(normal);
       vec3 t = normalize(cross(vec3(0.,1.,0.), n) + vec3(1e-5,0.,0.));
       mat3 m = mat3(modelMatrix);
@@ -165,21 +173,46 @@ const earthMat = new THREE.ShaderMaterial({
   fragmentShader: `
     uniform sampler2D day, night, nrm, spec, cloud; uniform vec3 sun; uniform float cOn;
     ${CLOUD_GLSL}
-    varying vec2 vUv; varying vec3 vN, vT, vB, vP;
+    ${QUAKE_GLSL}
+    uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}];
+    varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
+    vec2 sphUv(vec3 d){ return vec2(atan(d.z, -d.x)/6.2831853, 1. - acos(clamp(d.y, -1., 1.))/3.14159265); }
+    // Simulated ground ripple: while a quake's waves cross its felt area, the surface map (not the clouds) is nudged
+    // back and forth along the direction of travel. Greatly exaggerated so it can be seen from space.
+    vec2 quakeRipple(vec3 n){
+      vec3 d = vec3(0.);
+      for (int i = 0; i < ${MAXW}; i++){
+        float age = qa[i]; if (age < 0.) continue;
+        float m = qp[i].w, reach = quakeReach(m), far = age*0.034;
+        if (far > reach) continue;
+        vec3 q = qp[i].xyz; float ang = quakeAng(n, q);
+        if (ang > far + 1.) continue;
+        float bw = clamp(reach*0.12, 0.35, 2.5), s = ang - far;
+        float band = exp(-s*s/(bw*bw*(s < 0. ? 6. : 0.5)));                   // a wave train trailing behind the front
+        float rip = sin(s*6.2831853/(bw*0.7))*band*(1. - smoothstep(reach*0.6, reach, far));
+        vec3 t = n - q*dot(n, q); float tl = length(t);
+        if (tl > 1e-4) d += t/tl*rip*0.002*clamp(m - 4., 0.4, 3.);
+      }
+      if (dot(d, d) == 0.) return vec2(0.);
+      vec2 du = sphUv(normalize(n + d)) - sphUv(n); du.x = fract(du.x + 0.5) - 0.5;
+      return du;
+    }
     void main(){
       vec3 Ng = normalize(vN);
-      vec3 tn = texture2D(nrm, vUv).xyz*2. - 1.;
+      vec2 cUv = vUv;                       // clouds stay where they are
+      vec2 gUv = vUv + quakeRipple(normalize(vO));   // the ground moves
+      vec3 tn = texture2D(nrm, gUv).xyz*2. - 1.;
       vec3 N = normalize(vT*tn.x*0.8 + vB*tn.y*0.8 + Ng*tn.z);
       vec3 V = normalize(cameraPosition - vP), L = normalize(sun);
       float mu = dot(Ng, L);
       float dayMix = smoothstep(-0.10, 0.12, mu);
-      vec3 albedo = texture2D(day, vUv).rgb;
-      float water = texture2D(spec, vUv).r;
+      vec3 albedo = texture2D(day, gUv).rgb;
+      float water = texture2D(spec, gUv).r;
       float lum = dot(albedo, vec3(.3,.59,.11));
       albedo = max(mix(vec3(lum), albedo, 1.3), 0.);                          // a little more colour
       albedo = mix(albedo, albedo*vec3(0.55,0.85,1.5) + vec3(0.,0.004,0.02), water*0.55);   // deeper, bluer oceans
-      float c = cloudK(cloudAt(cloud, vUv))*cOn;
-      float cs = cloudK(cloudAt(cloud, vUv + 0.0018*vec2(-L.z, L.y)))*cOn;   // offset sample = cloud shadow
+      float c = cloudK(cloudAt(cloud, cUv))*cOn;
+      float cs = cloudK(cloudAt(cloud, cUv + 0.0018*vec2(-L.z, L.y)))*cOn;   // offset sample = cloud shadow
       vec3 sunCol = mix(vec3(1.0,0.5,0.25), vec3(1.0,0.97,0.93), smoothstep(-0.04, 0.14, mu));
       float ndl = max(dot(N, L), 0.);
       vec3 col = albedo*sunCol*ndl*1.35*(1. - 0.55*cs) + albedo*vec3(0.010,0.016,0.034) + vec3(0.0006,0.0012,0.003);   // night side keeps a faint blue surface
@@ -189,7 +222,7 @@ const earthMat = new THREE.ShaderMaterial({
       float sh = pow(max(dot(Ng, H), 0.), 40.)*water*(1. - c)*0.08;
       col += sunCol*(sp*(0.3 + fr*2.) + sh*0.35)*smoothstep(0., 0.08, mu);
       col += vec3(0.02,0.05,0.1)*water*fr*dayMix;
-      vec3 lights = pow(texture2D(night, vUv).rgb, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
+      vec3 lights = pow(texture2D(night, gUv).rgb, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
       col += lights*(1. - dayMix)*(1. - 0.8*c);
       float rim = pow(clamp(1. - dot(Ng, V), 0., 1.), 2.4);
       vec3 sky = mix(vec3(1.0,0.42,0.16), vec3(0.36,0.62,1.0), smoothstep(-0.12, 0.06, mu));   // orange only along the day/night line
@@ -204,7 +237,7 @@ const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthMat);
 spin.add(earth);
 
 const cloudMat = new THREE.ShaderMaterial({
-  uniforms: { sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud } }, transparent: true, depthWrite: false,
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud } }, transparent: true, depthWrite: false,
   vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
     void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `uniform sampler2D cloud; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;
@@ -383,26 +416,26 @@ function requestSats() {
 
 // ---------------------------------------------------------------- earthquakes
 let quakes = [], quakePts = null;
-const MAXW = 24;
-const waveU = { qp: { value: Array.from({ length: MAXW }, () => new THREE.Vector4()) }, qa: { value: new Float32Array(MAXW) }, sun: U.sun };
+const waveU = { qp: quakeU.qp, qa: quakeU.qa, sun: U.sun };
 const waves = new THREE.Mesh(new THREE.SphereGeometry(1.002, 160, 80), new THREE.ShaderMaterial({
   uniforms: waveU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `varying vec3 vL; void main(){ vL = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; varying vec3 vL;
+  fragmentShader: `${QUAKE_GLSL}
+    uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; varying vec3 vL;
     void main(){
-      vec3 col = vec3(0.);
+      vec3 col = vec3(0.), n = normalize(vL);   // re-normalised per pixel: the interpolated value is not unit length, which made small rings polygons
       for (int i = 0; i < ${MAXW}; i++){
         float age = qa[i]; if (age < 0.) continue;
-        float ang = degrees(acos(clamp(dot(vL, qp[i].xyz), -1., 1.)));
-        float m = qp[i].w, amp = (m - 3.5)*0.35;
+        float ang = quakeAng(n, qp[i].xyz);   // exact angle from the epicentre, also for tiny rings
+        float m = qp[i].w, amp = max((m - 3.5)*0.35, 0.2);
         float p = ang - age*0.15, s = ang - age*0.034;             // P wave ~0.15 deg/s, surface waves ~0.034 deg/s
-        // how far a wave is drawn grows with magnitude: about 20 deg at M5, 50 deg at M5.8, the whole globe only near M9
-        float reach = clamp((m - 4.5)*40., 6., 180.);
-        float fp = 1. - smoothstep(reach*0.5, reach, age*0.15), fs = 1. - smoothstep(reach*0.5, reach, age*0.034);
-        col += vec3(.55,.8,1.)*exp(-p*p/0.25)*amp*0.35*fp;
-        col += vec3(1.,.42,.25)*exp(-s*s/0.45)*amp*0.7*fs;
-        float pulse = fract(age/90.); float rr = ang - pulse*2.5*m*0.4;     // epicentre marker pulse
-        col += vec3(1.,.35,.25)*exp(-rr*rr/0.04)*(1. - pulse)*0.7*step(age, 86400.);
+        float reach = quakeReach(m), felt = reach/0.034;
+        float fp = 1. - smoothstep(reach*0.6, reach, age*0.15), fs = 1. - smoothstep(reach*0.6, reach, age*0.034);
+        float wp = min(0.15, reach*0.01), ws = min(0.2, reach*0.012);
+        col += vec3(.55,.8,1.)*exp(-p*p/wp)*amp*0.35*fp;
+        col += vec3(1.,.42,.25)*exp(-s*s/ws)*amp*0.7*fs;
+        float pulse = fract(age/30.); float rr = ang - pulse*2.5*m*0.4;     // epicentre marker pulse
+        col += vec3(1.,.35,.25)*exp(-rr*rr/0.04)*(1. - pulse)*0.7*(1. - smoothstep(felt, felt + 60., age));   // the epicentre pulses only while it was being felt
       }
       gl_FragColor = vec4(col, 1.);
     }`
