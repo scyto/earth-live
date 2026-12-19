@@ -8104,7 +8104,10 @@ async function placeWindow(lkgCanvas, config, onbeforeunload) {
       `status=no`,
       `resizable=yes`,
       `scrollbars=no`,
-      `fullscreenEnabled=true`
+      `fullscreenEnabled=true`,
+      // earth-live change: ask Chromium to open the window already fullscreen (needs its "Fullscreen popup windows" feature; ignored otherwise)
+      `popup`,
+      `fullscreen`
     ].join(",");
     config.popup = window.open("", "new", features);
     if (config.popup) {

@@ -27,6 +27,8 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000 in Chrome, Edge or Firefox.
 
+Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Layers** in the control bar chooses what is drawn on the globe.
+
 ## Display mode (Looking Glass HLD, or any second screen)
 
 `?display` shows the globe alone, framed for the screen it is on, with a soft shadow beneath it. It is made for a
@@ -41,19 +43,57 @@ With no console open, the display turns slowly by itself.
 
 Framing from the address bar: `?display&fill=0.72` (globe size), `&y=0.05` (move up or down), `&floor=0.9` (shadow height), `&shadow=0` (no shadow), `&bg=f4f4f4` (background colour).
 
-## Looking Glass light field hologram (experimental, untested)
+## Looking Glass light field hologram
 
-This mode is for Looking Glass light field displays (Go, Portrait, 16", 27", 32", 65" spatial displays), not the HLD. It has not been tried on real hardware.
+`?holo` shows the globe as a real 3D hologram on a Looking Glass light field display. It has been tested on a
+Looking Glass Go in desktop mode, driven from a Mac with Edge. Other light field models (Portrait, 16", 27", 32", 65")
+use the same library and should work, but have not been tried. It is not for the HLD, which has its own mode above.
 
+You need:
 
-Needs a Looking Glass display, [Looking Glass Bridge](https://look.glass/bridge) running, and Chrome, Edge or Firefox in a normal (not full screen) window.
+- a Looking Glass light field display connected as a monitor (for the Go: the included USB-C cable into a port that carries video, light solid blue)
+- [Looking Glass Bridge](https://look.glass/bridge) running
+- Chrome or Edge
 
-1. Serve `web/` as above and open http://localhost:8000/?holo
-2. Click **Show on Looking Glass**. A window opens; drag it to the Looking Glass and double-click it.
-3. Drag and scroll on the main page to turn and zoom the globe. The main page is the control console.
+Steps:
 
-Tuning from the address bar: `?holo&diam=4.4&depth=0.7&focus=0.55&fov=14&exp=0.85` (frame size, depth strength, focal plane offset towards the viewer in globe radii, field of view, exposure). The same settings, plus satellite and star options, are on a live slider panel on the `?holo` page; its "Copy link" gives a URL that reproduces the current look.
-The glow pass and the on-globe labels are not in the hologram yet.
+1. Serve `web/` as above and open http://localhost:8000/, then press **Looking Glass** in the control bar (or open http://localhost:8000/?holo directly).
+2. Press **Show on Looking Glass**. A window opens on the display. Click it once to make it full screen.
+   To have it open full screen by itself, enable `chrome://flags/#fullscreen-popup-windows` (`edge://flags/...` in Edge) and restart the browser.
+3. The main window keeps an ordinary view of the same scene and is the console. Drag and scroll there, or on the display's own window: both drive one shared orbit, so the two pictures always match.
+
+What to expect:
+
+- Depth is horizontal only. Moving your head left and right shows new angles; moving up and down does not. That is how the lens on these displays works.
+- A light field display is sharp near its focal plane and softer away from it. The defaults put that plane near the front face of the globe and keep the depth gentle.
+- Stars, Sun and Moon are drawn on a flat sky backdrop behind the globe that always faces the viewer, because next to a globe this size they are effectively at infinity. Only the half of the sky behind the globe is shown, so the Sun and Moon are hidden when they are on the viewer's side.
+- Satellites are dimmed and high orbits are pulled in towards the globe so they stay inside the display's sharp range. The browser view shows them at true height.
+- The glow pass is not used in the hologram or in the browser view while a hologram is running.
+
+### Tuning
+
+The `?holo` page has a **Hologram tuning** panel. Every slider applies straight away, **Reset** restores the defaults, and **Copy link** gives an address that reproduces the current look.
+
+| Slider | Address key | Default | What it does |
+| --- | --- | --- | --- |
+| Focus plane | `focus` | 0.55 | Where the sharpest slice sits, along the line of sight. 0 is the globe centre, 1 its front face. |
+| Depth | `depth` | 0.7 | How strongly the scene is stretched front to back. |
+| Frame size | `diam` | 4.4 | Height of the frame at the focal plane in globe radii. Smaller makes the globe bigger. |
+| Field of view | `fov` | 14 | Camera field of view in degrees. |
+| Exposure | `exp` | 0.85 | Overall brightness. |
+| Satellite brightness | `sat` | 0.45 | 0 hides the satellites. |
+| Satellite pull-in | `pull` | 4 | Higher keeps high orbits closer to the globe. 0 is true scale. |
+| Sky field of view | `sky` | 45 | Degrees of sky across the height of the frame. |
+| Star backdrop depth | `stars` | 1.5 | How far behind the globe centre the sky backdrop sits. |
+
+Example: `?holo&depth=0.5&focus=0.8&sky=60`. Other keys: `&auto` starts the hologram on load (the browser may still want a click), `&nomirror` turns off the browser view while the hologram runs, which saves one render per frame.
+
+### Troubleshooting
+
+- **"Looking Glass not found"**: Bridge is not running, or the display is not connected as a monitor.
+- **The window opens on the wrong screen**: allow the page's "window management" permission when the browser asks, or drag the window to the display.
+- **No window at all**: allow pop-ups for localhost.
+- **Front of the globe looks soft**: lower Depth or raise Focus plane.
 
 ## Layout
 
@@ -64,9 +104,9 @@ The data in `web/data` is a snapshot. A local server that refreshes the feeds on
 
 ## Roadmap
 
-1. Looking Glass 16" portrait hologram support through the Looking Glass WebXR library and Bridge
-2. A local server that keeps every feed live
-3. Unattended kiosk mode
+1. A local server that keeps every feed live
+2. Unattended kiosk mode
+3. Rain, snow and temperature layers
 
 ## Data and asset credits
 
@@ -76,8 +116,8 @@ The data in `web/data` is a snapshot. A local server that refreshes the feeds on
 - Aurora, solar wind, Kp, GFS winds: NOAA
 - Natural events: GDACS
 - Stars and constellation lines: Hipparcos, via d3-celestial
-- Earth day, night, normal and specular maps: from the three.js examples
-- Libraries: three.js (MIT), satellite.js (MIT), Looking Glass WebXR (Apache-2.0)
+- Earth day map: NASA Blue Marble. Night, normal and specular maps: from the three.js examples
+- Libraries: three.js (MIT), satellite.js (MIT), Looking Glass WebXR (Apache-2.0, with one small change marked in the file: it asks for a full screen window)
 
 ## License
 
