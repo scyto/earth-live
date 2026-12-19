@@ -573,6 +573,13 @@ function rotate(host, cards, secs) {
 }
 rotate($('tr'), [...$('tr').querySelectorAll(':scope > .card')], 14);
 rotate($('tl'), [$('sunCard'), $('clocksCard')], 20);
+// switches this page in and out of hologram mode (the ?holo address), keeping any other settings in the address
+$('lkgB').setAttribute('aria-pressed', QS.has('holo'));
+$('lkgB').addEventListener('click', () => {
+  const q = new URLSearchParams(location.search); q.delete('display'); q.delete('v');
+  if (q.has('holo')) q.delete('holo'); else q.set('holo', '1');
+  const t = q.toString(); location.href = location.pathname + (t ? '?' + t : '') + location.hash;
+});
 $('layB').addEventListener('click', () => $('layB').setAttribute('aria-pressed', $('bot').classList.toggle('lay')));
 $('more').addEventListener('click', () => { const o = $('tr').classList.toggle('open'); $('more').setAttribute('aria-pressed', o); });
 
