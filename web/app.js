@@ -304,7 +304,7 @@ function buildStars(arr, lines) {
 let constel = null, wxKey = '';
 
 // ---------------------------------------------------------------- satellites
-const satU = { sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 } };
+const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 } };
 let satPts = null, satNames = [], satKinds = [], issIdx = -1, issInfo = null, satBusy = false, satN = 0;
 const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: LIGHT ? 0xc76a00 : 0xffd479, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
 issRing.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
@@ -315,15 +315,18 @@ worker.onmessage = e => {
   if (m.init) {
     satNames = m.names; satKinds = m.kinds; issIdx = m.iss; satN = m.n;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m.n * 3), 3));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m.n * 3), 3));   // keyframe A
+    g.setAttribute('posB', new THREE.BufferAttribute(new Float32Array(m.n * 3), 3));       // keyframe B
     g.setAttribute('kind', new THREE.BufferAttribute(new Float32Array(m.kinds), 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 8);
     satPts = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: satU, transparent: true, depthWrite: false, blending: LIGHT ? THREE.NormalBlending : THREE.AdditiveBlending,
-      vertexShader: `attribute float kind; uniform vec3 sun; uniform float px, squash, rs, sdim, pull; varying vec3 vC; varying float vA;
+      vertexShader: `attribute float kind; attribute vec3 posB; uniform vec3 sun; uniform float px, squash, rs, sdim, pull, f; varying vec3 vC; varying float vA;
         void main(){
-          if (dot(position, position) < 0.5) { gl_Position = vec4(2.,2.,2.,1.); return; }
-          vec3 p = position;
+          float la = length(position), lb = length(posB);
+          if (la < 0.7 || lb < 0.7) { gl_Position = vec4(2.,2.,2.,1.); return; }
+          // glide along the arc between two computed positions, so motion is smooth at any refresh rate
+          vec3 p = mix(position, posB, f); p *= mix(la, lb, f)/max(length(p), 1e-4);
           if (squash > 0.5) { float r = length(p), h = r - 1.; p *= (1. + h/(1. + h*pull))/r; }   // high orbits pulled in to fit the display's depth
           vec4 w = modelMatrix*vec4(p,1.);
           float d = dot(w.xyz, sun); float perp = length(w.xyz - d*sun);
@@ -342,13 +345,41 @@ worker.onmessage = e => {
     requestSats();
     return;
   }
-  satPts.geometry.attributes.position.array.set(m.pos);
-  satPts.geometry.attributes.position.needsUpdate = true;
+  // New keyframe. The worker computes orbits a few times a second at most; between keyframes the graphics card
+  // glides every satellite from A to B each frame. A becomes "where everything is drawn right now", so nothing jumps.
+  const at = satPts.geometry.attributes, A = at.position.array, B = at.posB.array;
+  satRT += (performance.now() - satSent - satRT) * 0.3;
+  if (!satHave || m.t <= sim || satF() < 0 || satF() > 3) { A.set(m.pos); B.set(m.pos); satTA = satTB = m.t; }   // first data, a late answer or a time jump: just show it
+  else {
+    const f = Math.min(satF(), 1.5);
+    for (let i = 0; i < A.length; i += 3) {
+      const ax = A[i], ay = A[i + 1], az = A[i + 2], bx = B[i], by = B[i + 1], bz = B[i + 2];
+      const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz);
+      if (la < 0.7 || lb < 0.7) { A[i] = bx; A[i + 1] = by; A[i + 2] = bz; continue; }
+      const x = ax + (bx - ax) * f, y = ay + (by - ay) * f, z = az + (bz - az) * f, k = (la + (lb - la) * f) / (Math.hypot(x, y, z) || 1);
+      A[i] = x * k; A[i + 1] = y * k; A[i + 2] = z * k;
+    }
+    B.set(m.pos); satTA = sim; satTB = m.t;
+  }
+  satHave = true; at.position.needsUpdate = at.posB.needsUpdate = true; satU.f.value = Math.max(0, Math.min(satF(), 1.5));
   if (m.iss) { issInfo = m.iss; issRing.geometry.attributes.position.array.set(m.iss.ring); issRing.geometry.attributes.position.needsUpdate = true; }
   satBusy = false;
 };
+let satTA = 0, satTB = 0, satHave = false, satSent = 0, satRT = 80;
+const satF = () => satTB > satTA ? (sim - satTA) / (satTB - satTA) : 0;
 let satLast = 0;
-function requestSats() { const n = performance.now(); if (satBusy || !satPts || n - satLast < (speed > 60 ? 60 : 180)) return; satLast = n; satBusy = true; worker.postMessage({ t: sim }); }
+function requestSats() {
+  if (!satPts) return;
+  const f = satF(); satU.f.value = Math.max(0, Math.min(f, 1.5));
+  if (satBusy) return;
+  const n = performance.now(), jumped = satHave && (f < 0 || f > 3 || (satTB === satTA && Math.abs(sim - satTB) > 1500 * Math.max(speed, 1)));
+  // live: one keyframe a second is plenty. Replay: back to back, which the glide turns into smooth motion.
+  const gap = speed <= 1 ? 1000 : 50;
+  if (!jumped && satHave && n - satLast < gap) return;
+  if (speed === 0 && satHave && satTB === sim) return;
+  const lead = jumped || !satHave ? 0 : (gap + Math.max(250, satRT * 2.2)) * speed;   // aim far enough ahead that the answer arrives before it is needed
+  satLast = satSent = n; satBusy = true; worker.postMessage({ t: sim + lead });
+}
 
 // ---------------------------------------------------------------- earthquakes
 let quakes = [], quakePts = null;
@@ -714,7 +745,7 @@ function placeName(lat, lon) {
   return bd < 900 ? 'Near ' + best.n : (isWater(lat, lon) ? ocean(lat, lon) : `${Math.abs(lat).toFixed(0)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(0)}°${lon >= 0 ? 'E' : 'W'}`);
 }
 const sunPlace = () => placeName(A.subLat, A.subLon);
-function issPos() { if (!satPts || issIdx < 0) return null; const a = satPts.geometry.attributes.position.array; tmp.set(a[issIdx * 3], a[issIdx * 3 + 1], a[issIdx * 3 + 2]); if (tmp.lengthSq() < .5) return null; return tmp.clone().applyMatrix4(spin.matrixWorld); }
+function issPos() { if (!satPts || issIdx < 0) return null; const a = satPts.geometry.attributes.position.array, b = satPts.geometry.attributes.posB.array, i = issIdx * 3, f = satU.f.value; tmp.set(a[i] + (b[i] - a[i]) * f, a[i + 1] + (b[i + 1] - a[i + 1]) * f, a[i + 2] + (b[i + 2] - a[i + 2]) * f); if (tmp.lengthSq() < .5) return null; return tmp.clone().applyMatrix4(spin.matrixWorld); }
 
 // ---------------------------------------------------------------- HUD
 const ago = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -1182,7 +1213,7 @@ renderer.setAnimationLoop(() => {
   placeScene();
   requestSats();
   // quake ages + seismic waves
-  if (quakePts && (frame & 3) === 0) {
+  if (quakePts) {
     const ag = quakePts.geometry.attributes.age;
     quakes.forEach((q, i) => { const a = (sim - q.t) / 1000; ag.array[i] = a < 0 || a > 7 * 86400 ? -1 : a; });
     ag.needsUpdate = true;
