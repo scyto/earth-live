@@ -244,9 +244,11 @@ const STAR_PROJ = `uniform float plane; varying float vK;
   vec4 starPos(vec3 p){
     vK = 1.;
     if (plane <= 0.) return projectionMatrix*modelViewMatrix*vec4(p,1.);
-    vec3 d = normalize(mat3(modelMatrix)*p);          // direction in the display's frame, viewer on +z
-    if (d.z > -0.08) { vK = 0.; d.z = -0.08; }        // not behind the globe: dropped
-    return projectionMatrix*viewMatrix*vec4(d.xy*(plane*0.6/-d.z), -plane, 1.);   // 0.6 packs a wider patch of sky into the frame
+    mat3 R = mat3(viewMatrix);                        // viewer's orientation; shared by every view of the light field
+    vec3 d = R*normalize(mat3(modelMatrix)*p);        // star direction as the viewer sees it
+    if (d.z > -0.08) { vK = 0.; d.z = -0.08; }        // behind the viewer: dropped
+    vec3 q = vec3(d.xy*(plane*0.6/-d.z), -plane);     // 0.6 packs a wider patch of sky into the frame
+    return projectionMatrix*viewMatrix*vec4(q*R, 1.); // q*R = transpose(R)*q: the backdrop always faces the viewer, like a skybox
   }`;
 function buildStars(arr, lines) {
   const n = arr.length / 4, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mag = new Float32Array(n);
@@ -830,7 +832,7 @@ addLabel('iss', () => issPos(), () => `<b>ISS</b>`);
 addLabel('q', () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? worldOf(st.v) : null; },
   () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? `<b>M${st.mag.toFixed(1)}</b><em>${esc(st.place.replace(/^.* of /, ''))}</em>` : ''; }, true);
 
-const _bp = new THREE.Vector3();
+const _bp = new THREE.Vector3(), _vs = new THREE.Vector3(), _vq = new THREE.Quaternion(), _vqi = new THREE.Quaternion();
 placeScene();
 frameDisplay();
 { // opening shot: two thirds on the night side, the lit crescent toward the sun
@@ -882,13 +884,15 @@ renderer.setAnimationLoop(() => {
     // Sun and Moon share the stars' flat backdrop: far enough away to count as infinity next to the globe
     const back = (obj, dir, size) => {
       if (!dir) return;
-      const d = _bp.copy(dir).normalize().applyQuaternion(root.quaternion);
+      const d = _bp.copy(dir).normalize().applyQuaternion(root.quaternion).applyQuaternion(_vqi);
       obj.visible = d.z < -0.08 && !(obj === sunSprite && LIGHT);
       if (!obj.visible) return;
       const k = starU.plane.value;
-      obj.position.set(d.x * k * 0.6 / -d.z, d.y * k * 0.6 / -d.z, -k); root.worldToLocal(obj.position);
+      obj.position.set(d.x * k * 0.6 / -d.z, d.y * k * 0.6 / -d.z, -k).applyQuaternion(_vq); root.worldToLocal(obj.position);
       obj.scale.setScalar(size / root.scale.x);
     };
+    const vc = renderer.xr.isPresenting ? (renderer.xr.getCamera().cameras[0] || camera) : camera;   // the viewer's orientation, including the display's own drag-to-orbit
+    vc.matrixWorld.decompose(_bp, _vq, _vs); _vqi.copy(_vq).invert();
     back(sunSprite, sunSprite.userData.dir, 0.55); back(moon, moon.userData.dir, 0.3); moonTag.on = moon.visible;
   }
   placeScene();
