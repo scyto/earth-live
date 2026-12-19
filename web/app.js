@@ -184,16 +184,17 @@ const earthMat = new THREE.ShaderMaterial({
       float ndl = max(dot(N, L), 0.);
       vec3 col = albedo*sunCol*ndl*1.35*(1. - 0.55*cs) + albedo*vec3(0.010,0.016,0.034) + vec3(0.0006,0.0012,0.003);   // night side keeps a faint blue surface
       vec3 H = normalize(L + V);
-      float fr = 0.03 + 0.97*pow(1. - max(dot(Ng, V), 0.), 5.);
+      float fr = 0.03 + 0.97*pow(clamp(1. - dot(Ng, V), 0., 1.), 5.);   // clamped: a base a hair below zero makes pow() return NaN, which the glow pass spreads into a black square
       float sp = pow(max(dot(mix(N, Ng, .8), H), 0.), 600.)*water*(1. - c);
       float sh = pow(max(dot(Ng, H), 0.), 40.)*water*(1. - c)*0.08;
       col += sunCol*(sp*(0.3 + fr*2.) + sh*0.35)*smoothstep(0., 0.08, mu);
       col += vec3(0.02,0.05,0.1)*water*fr*dayMix;
       vec3 lights = pow(texture2D(night, vUv).rgb, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
       col += lights*(1. - dayMix)*(1. - 0.8*c);
-      float rim = pow(1. - max(dot(Ng, V), 0.), 2.4);
+      float rim = pow(clamp(1. - dot(Ng, V), 0., 1.), 2.4);
       vec3 sky = mix(vec3(1.0,0.42,0.16), vec3(0.36,0.62,1.0), smoothstep(-0.12, 0.06, mu));   // orange only along the day/night line
       col = mix(col, sky*1.15, rim*smoothstep(-0.2, 0.2, mu)*0.65);
+      col = max(col, vec3(0.));
       gl_FragColor = vec4(col, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -418,7 +419,7 @@ function buildAurora(a) {
         float shimmer = 0.8 + 0.2*sin(vUv.x*160. + time*0.9 + sin(vUv.x*37. - time*.4)*3.);
         float i = smoothstep(0.04, 0.5, v)*shimmer;
         vec3 col = mix(vec3(.15,1.,.45), vec3(.9,.25,.6), smoothstep(.5,.95,v));
-        vec3 V = normalize(cameraPosition - vP); float limb = 1. + 2.*pow(1. - max(dot(normalize(vN), V), 0.), 2.);
+        vec3 V = normalize(cameraPosition - vP); float limb = 1. + 2.*pow(clamp(1. - dot(normalize(vN), V), 0., 1.), 2.);
         gl_FragColor = vec4(col*i*night*0.9*limb, 1.);
       }`
   }));
@@ -468,10 +469,10 @@ function buildAurora(a) {
       float n1(float x){ float i = floor(x), f = fract(x); return mix(h(i), h(i+1.), f*f*(3.-2.*f)); }
       void main(){
         float x = vLon*6.0;
-        float rays = 0.35 + 0.65*pow(n1(x + time*0.8)*n1(x*2.3 - time*1.3 + 7.), 0.7);
+        float rays = 0.35 + 0.65*pow(max(n1(x + time*0.8)*n1(x*2.3 - time*1.3 + 7.), 0.), 0.7);
         float pulse = 0.75 + 0.25*sin(time*0.7 + vLon*0.05);
         float strength = smoothstep(3., 40., vVal);
-        float prof = smoothstep(0., 0.08, vV)*pow(1. - vV, 1.6);
+        float prof = smoothstep(0., 0.08, vV)*pow(clamp(1. - vV, 0., 1.), 1.6);
         vec3 green = vec3(0.2, 1.0, 0.45), red = vec3(0.95, 0.2, 0.35);
         vec3 col = mix(green, red, smoothstep(0.35, 0.95, vV)*(0.4 + 0.12*kp));
         col += vec3(0.6, 0.3, 1.0)*smoothstep(0.06, 0.0, vV)*0.5;
