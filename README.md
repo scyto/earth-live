@@ -52,7 +52,7 @@ Needs a Looking Glass display, [Looking Glass Bridge](https://look.glass/bridge)
 2. Click **Show on Looking Glass**. A window opens; drag it to the Looking Glass and double-click it.
 3. Drag and scroll on the main page to turn and zoom the globe. The main page is the control console.
 
-Tuning from the address bar: `?holo&diam=4.4&depth=0.7&focus=0.55&fov=14&exp=0.85` (frame size, depth strength, focal plane offset towards the viewer in globe radii, field of view, exposure). The same settings, plus satellite and star options, are on a live slider panel on the `?holo` page; its "Copy link" gives a URL that reproduces the current look.
+Tuning from the address bar: `?holo&diam=4.4&depth=0.7&focus=0.55&fov=14&exp=0.85&sky=45` (frame size, depth strength, focal plane offset towards the viewer in globe radii, field of view, exposure). The same settings, plus satellite and star options, are on a live slider panel on the `?holo` page; its "Copy link" gives a URL that reproduces the current look.
 The glow pass and the on-globe labels are not in the hologram yet.
 
 ## Layout
