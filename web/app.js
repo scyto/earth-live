@@ -730,7 +730,7 @@ function hud() {
   if (key !== lastQKey) {
     lastQKey = key;
     $('qN').textContent = day.length;
-    $('qList').innerHTML = day.slice(0, 7).map(q => `<div class="q" data-i="${quakes.indexOf(q)}"><span class="mag" style="background:${magCol(q.mag)}">${q.mag.toFixed(1)}</span><span class="pl">${esc(q.place)}</span><span class="ago">${ago(sim - q.t)}</span></div>`).join('') || '<div class="src">None in the last 24 hours of the snapshot</div>';
+    $('qList').innerHTML = day.slice(0, 7).map(q => `<div class="q" data-i="${quakes.indexOf(q)}"><span class="mag" style="background:${magCol(q.mag)}">${q.mag.toFixed(1)}</span><span class="pl">${esc(q.place)}</span><span class="ago">${ago(sim - q.t)}</span></div>`).join('') || '<div class="src">None in the 24 hours before the shown time</div>';
     const st = day.slice().sort((a, b) => b.mag - a.mag)[0];
     $('qStrong').innerHTML = st ? `Strongest: magnitude ${st.mag.toFixed(1)}, ${esc(st.place)}${st.alert ? ` · USGS damage alert ${esc(st.alert)}` : ''}${st.tsunami ? ' · tsunami flag' : ''}` : '';
   }
@@ -929,19 +929,54 @@ frameDisplay();
 }
 
 let live = null;
+// Puts a live.json on the globe and in the panels. Called once at start and again whenever the local data server has newer data.
+function applyLive(L) {
+  const first = !live, was = live || {};
+  live = L;
+  const swap = (key, olds, build) => {            // rebuild one layer only when its data changed, keeping whether it was shown
+    if (!first && JSON.stringify(was[key]) === JSON.stringify(L[key])) return;
+    const vis = olds().map(o => o ? o.visible : true);
+    olds().forEach(o => { if (o) { o.parent?.remove(o); o.geometry?.dispose(); o.material?.dispose(); } });
+    build();
+    olds().forEach((o, i) => { if (o) o.visible = vis[i]; });
+  };
+  auroraKp = L.kp[L.kp.length - 1][1];
+  swap('quakes', () => [quakePts], () => buildQuakes(L.quakes));
+  swap('aurora', () => [aurora, curtains], () => buildAurora(L.aurora));
+  swap('events', () => [evPts], () => buildEvents(L.events));
+  $('wind').textContent = `${L.wind.proton_speed} km/s`;
+  const kp = L.kp[L.kp.length - 1]; $('kp').textContent = `${kp[1].toFixed(1)} ${kp[1] >= 5 ? '(storm)' : kp[1] >= 4 ? '(active)' : '(quiet)'}`;
+  $('aurT').textContent = 'for ' + new Date(L.aurora.fc).toISOString().slice(11, 16) + ' UTC';
+  lastQKey = '';   // redraw the earthquake list
+  stampLive();
+}
+function stampLive() {
+  if (!live) return;
+  const snap = new Date(live.fetched), hm = d => d.toISOString().slice(11, 16);
+  if (live.server) {
+    const f = live.server.feeds || {}, bad = Object.keys(f).filter(k => f[k].ok === false);
+    $('snap').textContent = `Live data, last update ${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.join(', ')})` : '');
+    const q = live.quakesFetched ? new Date(live.quakesFetched) : snap;
+    $('qSrc').textContent = `USGS, magnitude 2.5 and up · updated ${ago(Date.now() - q)}`;
+  } else {
+    $('snap').textContent = `Data snapshot ${snap.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    $('qSrc').textContent = `USGS, magnitude 2.5 and up · snapshot ${ago(Date.now() - snap)}`;
+  }
+}
+async function pollLive() {
+  try {
+    const r = await fetch('data/live.json', { cache: 'no-store' }); if (!r.ok) return;
+    const L = await r.json();
+    if (L.fetched !== live.fetched) applyLive(L); else stampLive();
+  } catch (err) { /* server stopped or asleep: keep what we have */ }
+}
 (async () => {
   try {
     const [L, stars, lines, tle] = await Promise.all([getFile('data/live.json', 'json'), getFile('data/stars.json', 'json'), getFile('data/constellations.json', 'json'), getFile('data/active.txt', 'text'), texReady]);
-    live = L;
     buildStars(stars, lines);
-    auroraKp = L.kp[L.kp.length - 1][1]; buildQuakes(L.quakes); buildAurora(L.aurora); buildEvents(L.events);
+    applyLive(L);
     worker.postMessage({ tle });
-    $('wind').textContent = `${L.wind.proton_speed} km/s`;
-    const kp = L.kp[L.kp.length - 1]; $('kp').textContent = `${kp[1].toFixed(1)} ${kp[1] >= 5 ? '(storm)' : kp[1] >= 4 ? '(active)' : '(quiet)'}`;
-    $('aurT').textContent = 'for ' + new Date(L.aurora.fc).toISOString().slice(11, 16) + ' UTC';
-    const snap = new Date(L.fetched);
-    $('snap').textContent = `Data snapshot ${snap.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-    $('qSrc').textContent = `USGS, magnitude 2.5 and up · snapshot ${ago(Date.now() - snap)}`;
+    if (L.server) setInterval(pollLive, 60000);   // the local data server keeps live.json fresh; a plain file server or the hosted copy serves a fixed snapshot
     if (L.wind_gfs) {
       new THREE.TextureLoader().load('tex/wind.png', t => { t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.wrapS = THREE.RepeatWrapping; U.wind.value = t; U.hasWind.value = 1; });
       wxKey = '';
@@ -961,7 +996,7 @@ renderer.setAnimationLoop(() => {
   sim += dt * 1000 * speed;
   U.time.value += dt;
   if (live) {
-    U.wT.value = (sim - Date.parse(live.fetched)) / 36e5;
+    U.wT.value = (sim - Date.parse(live.clouds_time || live.fetched)) / 36e5;
     const mv = Math.max(-WMAX, Math.min(WMAX, U.wT.value)), key = mv.toFixed(1) + (Math.abs(U.wT.value) > WMAX);
     if (key !== wxKey && live.wind_gfs) {   // say how far the clouds have been moved, and when the photo is too old to move honestly
       wxKey = key;

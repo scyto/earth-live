@@ -21,11 +21,14 @@ take on the same idea. It shares no code, assets or branding with the original.
 ## Run it
 
 ```
-cd web
-python3 -m http.server 8000
+python3 server/earth_server.py
 ```
 
 Then open http://localhost:8000 in Chrome, Edge or Firefox.
+
+The server needs only Python 3 (no packages). It serves the page and keeps the data current in the background: earthquakes every minute, solar wind every 2 minutes, the aurora oval every 5, the Kp index every 10, storms and other events every 15, and satellite orbits every 4 hours. The page picks up new data by itself within a minute (new orbits on the next reload), and the footer shows the time of the last update and names any feed that could not be reached. If a feed is down, the last good copy is kept. `http://localhost:8000/api/status` lists every feed, and `python3 server/earth_server.py --once` fetches everything once and prints the result.
+
+The cloud photos and wind field are not refreshed yet (see the roadmap). Any plain static server pointed at `web/` also works, and then the page shows the data snapshot that ships in `web/data`.
 
 Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Layers** in the control bar chooses what is drawn on the globe.
 
@@ -98,13 +101,14 @@ Example: `?holo&depth=0.5&focus=0.8&sky=60`. Other keys: `&auto` starts the holo
 ## Layout
 
 - `web/` the app: `index.html`, `app.js`, `sat-worker.js`, vendored libraries in `lib/`, textures in `tex/`, data snapshots in `data/`
+- `server/` the local data server (`earth_server.py`, standard library only); fetched feeds are kept in `server/cache/`
 - `tools/` Python scripts that turn raw feeds into the files in `web/data` and `web/tex`
 
-The data in `web/data` is a snapshot. A local server that refreshes the feeds on a timer is planned.
+The data in `web/data` is a snapshot, used as the starting point and as the fallback when a feed cannot be reached.
 
 ## Roadmap
 
-1. A local server that keeps every feed live
+1. Fresher cloud imagery with a 24-hour history, so clouds move through the whole replay, and refreshed winds
 2. Unattended kiosk mode
 3. Rain, snow and temperature layers
 
