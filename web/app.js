@@ -185,7 +185,7 @@ const optional = what => err => { console.warn(`[earth-live] ${what} did not loa
     applyLive(L);
     try { const r = await fetch('version.json', { cache: 'no-store' }); srv.on = r.ok && !!(await r.json()).server; } catch (e) {}   // the data server marks itself here
     if (!srv.on) {   // no data server: use the orbits this browser saved last time, if any
-      try { const c = await feedStore.get('tle'); if (c && c.at > Date.parse(L.tleFetched || L.fetched)) { tle = c.body; tleAt = c.at; }   // the shipped orbit file has its own time } catch (e) {}
+      try { const c = await feedStore.get('tle'); if (c && c.at > Date.parse(L.tleFetched || L.fetched)) { tle = c.body; tleAt = c.at; } } catch (e) {}   // tleFetched: the shipped orbit file's own time
     }
     worker.postMessage({ tle });
     await startDirect();   // feeds from the data server when there is one, otherwise straight from the sources
