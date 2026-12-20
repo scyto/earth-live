@@ -249,7 +249,7 @@ const detCtx = detCanvas.getContext('2d');
 const detTex = new THREE.CanvasTexture(detCanvas);
 detTex.colorSpace = THREE.SRGBColorSpace; detTex.generateMipmaps = false; detTex.minFilter = detTex.magFilter = THREE.LinearFilter;
 Object.assign(earthMat.uniforms, { det: { value: detTex }, detRect: { value: new THREE.Vector4(0, 0, 1, 1) }, detOn: { value: 0 } });
-const detUrl = (z, r, c) => `https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/BlueMarble_ShadedRelief_Bathymetry/default/500m/${z}/${r}/${c}.jpeg`;
+const detUrl = (z, r, c) => `https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/BlueMarble_NextGeneration/default/500m/${z}/${r}/${c}.jpeg`;
 function detTile(url) {
   let p = DET.cache.get(url);
   if (p) { DET.cache.delete(url); DET.cache.set(url, p); return p; }   // most recently used last
