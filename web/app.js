@@ -13,8 +13,8 @@ import { sim, speed, A, setSim, setAstro } from './core/clock.js';
 // The order of these imports is the order things are created in, and layers that share the globe's centre are drawn in that order.
 import { T, texReady, WMAX, MAXW, quakeU } from './layers/earth.js';
 import { updateDetail, earth, clouds } from './layers/surface.js';
-import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, mwU, milky } from './layers/sky.js';
-import { satU, worker, requestSats } from './layers/satellites.js';
+import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, mwU, milky, constel } from './layers/sky.js';
+import { satU, worker, requestSats, satPts } from './layers/satellites.js';
 import { quakes, quakePts, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
 import { aurora, events, setAuroraKp, buildAurora, buildEvents } from './layers/aurora.js';
 import { lit, addCity } from './layers/cities.js';
@@ -107,6 +107,8 @@ function stampLive() {
 //   4. the snapshot that ships with the page (data/live.json)
 // window.earthFeeds shows the state of every feed.
 const feedState = {}; window.earthFeeds = feedState;
+// For the console and the tests: whether the layers that arrive after the page opens exist yet (null if not) and are being drawn.
+window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible });
 const srv = { on: false, down: false, due: 0, feeds: {} };   // the local data server, when this page is served by one
 const feedStore = { c: null,
   async open() { try { this.c = this.c || await caches.open('earth-live-feeds-v1'); } catch (e) { this.c = null; } return this.c; },

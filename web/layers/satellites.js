@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { $ } from '../core/dom.js';
 import { DPR, HOLO, LIGHT, root, spin, U } from '../core/stage.js';
 import { sim, speed } from '../core/clock.js';
+import { layerOn } from '../core/state.js';
 
 export const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 } };
 export let satPts = null, satNames = [], satKinds = [], issIdx = -1, issInfo = null, satBusy = false, satN = 0;
@@ -39,6 +40,7 @@ worker.onmessage = e => {
         }`,
       fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = ${LIGHT ? 'vec4(mix(vec3(.12,.3,.75), vC*.6, .35), clamp(vA*1.6, 0., .9)*(1. - r))' : 'vec4(vC*vA*(1. - r), 1.)'}; }`
     }));
+    satPts.visible = layerOn.sats !== false;   // the orbits may arrive after the Satellites switch was turned off
     spin.add(satPts);
     const counts = [0, 0, 0, 0, 0]; satKinds.forEach(k => counts[k]++);
     $('satN').innerHTML = `${m.n.toLocaleString()}<small>tracked objects</small>`;

@@ -5,6 +5,7 @@ import { radec } from '../core/geo.js';
 import { DISPLAY, DPR, HOLO, LIGHT, QS, qnum, root } from '../core/stage.js';
 import { lateTex } from '../core/loading.js';
 import { earth } from './surface.js';
+import { layerOn } from '../core/state.js';
 
 export function glowTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); const g = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, s]) => g.addColorStop(o, s)); x.fillStyle = g; x.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 export const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([[0, '#fff'], [0.05, '#fff8e8'], [0.16, 'rgba(255,205,140,.4)'], [1, 'rgba(255,150,70,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 3, 3) }));
@@ -61,7 +62,7 @@ export function buildStars(arr, lines) {
       #include <colorspace_fragment>
     }`
   }));
-  constel.frustumCulled = false;
+  constel.frustumCulled = false; constel.visible = layerOn.stars !== false;   // it may arrive after its switch was turned off
   starGroup.add(constel);
   return n;
 }
