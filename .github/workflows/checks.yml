@@ -41,9 +41,9 @@ jobs:
         with:
           node-version: 22
       - name: Syntax check
-        run: node --check web/app.js && node --check web/feeds.js && node --check web/perf.js && node --check web/sat-worker.js
+        run: node --check web/app.js && for f in web/core/*.js web/data/*.js; do node --check "$f" || exit 1; done && node --check web/feeds.js && node --check web/perf.js && node --check web/sat-worker.js
       - name: Feed converter tests
-        run: node --test tests/test_feeds.mjs
+        run: node --test tests/test_feeds.mjs tests/test_astro.mjs
       - name: Install headless Chromium
         run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: Load the page in its three modes
