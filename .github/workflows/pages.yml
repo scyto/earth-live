@@ -5,9 +5,9 @@ name: Publish to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['web/**', '.github/workflows/pages.yml', '.github/workflows/checks.yml']
+    paths: ['web/**', 'tools/**', '.github/workflows/pages.yml', '.github/workflows/checks.yml']
   schedule:
-    - cron: '23 */3 * * *'   # every 3 hours: rebuild the cloud picture and winds, then publish
+    - cron: '23 */3 * * *'   # every 3 hours: rebuild the cloud picture, winds and data snapshot, then publish
   workflow_dispatch:
 
 permissions:
@@ -41,6 +41,14 @@ jobs:
         run: |
           python -m pip install --quiet numpy pillow eccodes
           python tools/build_weather.py web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Refresh the data snapshot the page starts from
+        # Earthquakes, aurora, space weather, events and orbits, through the page's own converter. Needs the sources to answer;
+        # if they do not, the snapshot in the repository is published as it is.
+        continue-on-error: true
+        run: node tools/build_snapshot.mjs web
       - name: Stamp the version
         run: printf '{"sha":"%s","date":"%s"}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%MZ)" > web/version.json
       - uses: actions/upload-pages-artifact@v3

@@ -81,6 +81,8 @@ If the page is embedded somewhere that blocks outside requests, it shows the shi
 
 Every 3 hours the publish workflow runs `tools/build_weather.py`, which fetches the newest three daily VIIRS (NOAA-20) mosaics from NASA GIBS and the newest GFS run from NOAA NOMADS, rebuilds `tex/clouds_live.jpg`, `tex/wind.png` and `data/weather.json`, and publishes the site with them. Nothing is committed back to the repository. If NASA or NOAA does not answer, that file is published as it was, and the on-screen note still says how old the cloud picture is.
 
+The same workflow runs `tools/build_snapshot.mjs`, which refreshes the data the page starts from (`data/live.json` and the orbit file `data/active.txt`) using the page's own converter in `web/feeds.js`. The page still fetches newer data itself once it is open; the snapshot is what shows in the first second and when a source cannot be reached. `live.json` is only replaced when every one of its feeds answered, so it never mixes new and old data under one time. To refresh a local copy: `node tools/build_snapshot.mjs`.
+
 ## Version and performance
 
 The hosted site shows the commit it was built from at the end of the footer, and a page left open says when a newer version has been published. A plain copy of the files has no stamp.

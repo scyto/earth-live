@@ -45,7 +45,7 @@ jobs:
       - name: Every name is defined or imported
         run: npm install --no-save eslint@9 globals && npx eslint -c tests/eslint.config.mjs web
       - name: Feed converter tests
-        run: node --test tests/test_feeds.mjs tests/test_astro.mjs
+        run: node --test tests/test_feeds.mjs tests/test_astro.mjs tests/test_snapshot.mjs
       - name: Install headless Chromium
         run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: Load the page in its three modes
@@ -56,10 +56,10 @@ jobs:
         run: node tests/interact.cjs
 
   weather:
-    # A trial run of the cloud and wind builder against the real sources, for pull requests that change it
-    # (branches with "weather" in the name). It needs the network, so it reports but never blocks.
+    # A trial run of the cloud, wind and data snapshot builders against the real sources, for pull requests that change them
+    # (branches with "weather" or "snapshot" in the name). It needs the network, so it reports but never blocks.
     name: Weather build (trial)
-    if: github.event_name == 'pull_request' && contains(github.head_ref, 'weather')
+    if: github.event_name == 'pull_request' && (contains(github.head_ref, 'weather') || contains(github.head_ref, 'snapshot'))
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
@@ -69,3 +69,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install --quiet numpy pillow eccodes
       - run: python tools/build_weather.py web && cat web/data/weather.json && ls -l web/tex/clouds_live.jpg web/tex/wind.png
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Data snapshot (trial)
+        run: node tools/build_snapshot.mjs web; ls -l web/data/live.json web/data/active.txt
