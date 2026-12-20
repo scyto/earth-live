@@ -570,12 +570,17 @@ spin.add(waves);
 // Real shaking maps: for a recent quake that has a USGS ShakeMap, load its intensity contours (the lines of equal shaking,
 // from MMI 3.5 "weak, felt by some" upward) and draw them in USGS's own colours while the waves cross the area.
 const shakes = {}, shakeGroup = new THREE.Group(), _qv = new THREE.Vector3(); spin.add(shakeGroup);
-let shakeBusy = 0;
+let shakeBusy = 0, shakeHold = 0;
 function wantShake(q) {
   if (!q.sm || !q.id || shakes[q.id] || shakeBusy >= 2) return;
   const ids = Object.keys(shakes);
-  if (ids.length > 60) {   // keep the 60 newest maps: drop the oldest finished one and free its lines
-    const old = ids.find(id => shakes[id].obj || shakes[id].done); if (!old) return;
+  if (ids.length > 60) {
+    // Full: make room only by dropping a map whose earthquake is no longer in its six-hour window. Maps still in the window
+    // stay (also failed ones, so they are not asked for again), otherwise each drop would be re-requested on the next frame.
+    if (performance.now() < shakeHold) return;
+    const inWindow = new Set(quakes.filter(x => x.id && sim >= x.t && sim - x.t < 6 * 3600e3).map(x => x.id));
+    const old = ids.find(id => !inWindow.has(id) && (shakes[id].obj || shakes[id].done));
+    if (!old) { shakeHold = performance.now() + 5000; return; }   // nothing can go yet: look again in a few seconds
     const o = shakes[old].obj; if (o) { shakeGroup.remove(o); o.geometry.dispose(); o.material.dispose(); for (const x of quakes) if (x.shake === o) { x.shake = null; x.reachSM = 0; } }
     delete shakes[old];
   }
