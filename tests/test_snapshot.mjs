@@ -17,22 +17,28 @@ const old = { fetched: '2020-01-01T00:00:00Z', quakes: [[0, 0, 0, 1, 1, 'old', '
 const now = new Date('2026-06-01T12:00:00.123Z');
 
 test('every feed answers: a complete new snapshot, other keys kept', async () => {
-  const { live, tle: t, report } = await buildSnapshot(old, async n => RAW[n], now);
-  assert.equal(live.fetched, '2026-06-01T12:00:00Z');
+  const { live, fresh, tle: t, report } = await buildSnapshot(old, async n => RAW[n], now);
+  assert.ok(fresh); assert.equal(live.fetched, '2026-06-01T12:00:00Z'); assert.equal(live.tleFetched, '2026-06-01T12:00:00Z');
   assert.deepEqual(live.quakes[0], [10, 20, 30, 5, 1000, 'Somewhere', '', 0, 'a1', 1]);   // the page's 10-field row
   assert.equal(live.wind.proton_speed, 455); assert.equal(live.kp[0][1], 3.33); assert.equal(live.events.length, 1);
   assert.equal(live.aurora.grid.length, 360 * 181); assert.equal(live.wind_gfs, 'kept');
   assert.equal(t, tle); assert.ok(Object.values(report).every(r => r === 'ok'));
 });
-for (const down of LIVE_FEEDS) test(`${down} does not answer: live.json is not replaced`, async () => {
-  const { live, tle: t, report } = await buildSnapshot(old, async n => { if (n === down) throw new Error('HTTP 503'); return RAW[n]; }, now);
-  assert.equal(live, null); assert.equal(t, tle); assert.match(report[down], /HTTP 503/);
+for (const down of LIVE_FEEDS) test(`${down} does not answer: the data and its time stay, only the orbit time moves`, async () => {
+  const { live, fresh, tle: t, report } = await buildSnapshot(old, async n => { if (n === down) throw new Error('HTTP 503'); return RAW[n]; }, now);
+  assert.equal(fresh, false); assert.equal(t, tle); assert.match(report[down], /HTTP 503/);
+  assert.equal(live.fetched, old.fetched); assert.deepEqual(live.quakes, old.quakes); assert.equal(live.tleFetched, '2026-06-01T12:00:00Z');
 });
 test('a reply that is not the feed counts as no answer', async () => {
-  const { live } = await buildSnapshot(old, async n => n === 'wind' ? { error: 'unavailable' } : RAW[n], now);
-  assert.equal(live, null);
+  const { fresh } = await buildSnapshot(old, async n => n === 'wind' ? { error: 'unavailable' } : RAW[n], now);
+  assert.equal(fresh, false);
 });
-test('orbits fail on their own: live.json is still replaced, the orbit file is not', async () => {
-  const { live, tle: t } = await buildSnapshot(old, async n => n === 'tle' ? 'not orbits' : RAW[n], now);
-  assert.ok(live); assert.equal(t, null);
+test('orbits fail on their own: the data is new, the orbit file and its time are not', async () => {
+  const { live, fresh, tle: t } = await buildSnapshot(old, async n => n === 'tle' ? 'not orbits' : RAW[n], now);
+  assert.ok(fresh); assert.equal(t, null); assert.equal(live.fetched, '2026-06-01T12:00:00Z');
+  assert.equal(live.tleFetched, old.fetched);   // so orbits a browser saved after the old file was made still win over it
+});
+test('nothing answers: nothing to write', async () => {
+  const { live, fresh, tle: t } = await buildSnapshot(old, async () => { throw new Error('offline'); }, now);
+  assert.equal(live, null); assert.equal(fresh, false); assert.equal(t, null);
 });
