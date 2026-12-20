@@ -176,7 +176,7 @@ const earthMat = new THREE.ShaderMaterial({
     ${CLOUD_GLSL}
     ${QUAKE_GLSL}
     uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; uniform vec2 qr[${MAXW}];
-    uniform sampler2D det; uniform vec4 detRect; uniform float detOn;
+    uniform sampler2D det, detN; uniform vec4 detRect; uniform float detOn; uniform vec2 detSets;
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     vec2 sphUv(vec3 d){ return vec2(atan(d.z, -d.x)/6.2831853, 1. - acos(clamp(d.y, -1., 1.))/3.14159265); }
     // Simulated ground ripple: while a quake's waves cross its felt area, the surface map (not the clouds) is nudged
@@ -212,7 +212,9 @@ const earthMat = new THREE.ShaderMaterial({
       // sharper land streamed in for the area on screen when zoomed in (one extra lookup; detRect = u0, v0, width, height of the patch)
       vec2 dq = vec2(fract(gUv.x - detRect.x), gUv.y - detRect.y)/detRect.zw;
       vec3 dcol = texture2D(det, clamp(dq, 0., 1.)).rgb;
-      if (detOn > 0. && dq.x > 0. && dq.x < 1. && dq.y > 0. && dq.y < 1.) { vec2 de = min(dq, 1. - dq); albedo = mix(albedo, dcol, smoothstep(0., 0.07, min(de.x, de.y))*detOn); }
+      float dMix = 0.;
+      if (detOn > 0. && dq.x > 0. && dq.x < 1. && dq.y > 0. && dq.y < 1.) { vec2 de = min(dq, 1. - dq); dMix = smoothstep(0., 0.07, min(de.x, de.y))*detOn; }
+      albedo = mix(albedo, dcol, dMix*detSets.x);
       float water = texture2D(spec, gUv).r;
       float lum = dot(albedo, vec3(.3,.59,.11));
       albedo = max(mix(vec3(lum), albedo, 1.3), 0.);                          // a little more colour
@@ -228,7 +230,12 @@ const earthMat = new THREE.ShaderMaterial({
       float sh = pow(max(dot(Ng, H), 0.), 40.)*water*(1. - c)*0.08;
       col += sunCol*(sp*(0.3 + fr*2.) + sh*0.35)*smoothstep(0., 0.08, mu);
       col += vec3(0.02,0.05,0.1)*water*fr*dayMix;
-      vec3 lights = pow(texture2D(night, gUv).rgb, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
+      vec3 nl = texture2D(night, gUv).rgb;
+      // Sharper city lights (NASA Black Marble tiles). Those tiles show faint blue-grey ground under the lights, while the
+      // base map is lights on black, so keep only what is warm and bright: lights are yellow-white, the ground is bluish.
+      vec3 dn = texture2D(detN, clamp(dq, 0., 1.)).rgb;
+      nl = mix(nl, dn*0.75*clamp((max(dn.r, dn.g) - 0.62*dn.b)/0.38, 0., 1.), dMix*detSets.y);
+      vec3 lights = pow(nl, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
       col += lights*(1. - dayMix)*(1. - 0.8*c);
       float rim = pow(clamp(1. - dot(Ng, V), 0., 1.), 2.4);
       vec3 sky = mix(vec3(1.0,0.42,0.16), vec3(0.36,0.62,1.0), smoothstep(-0.12, 0.06, mu));   // orange only along the day/night line
@@ -243,19 +250,33 @@ const earthMat = new THREE.ShaderMaterial({
 // The shipped day map is about 10 km per pixel. Once the view is closer than that can show, the page fetches only the
 // 16 NASA Blue Marble tiles (512 px each, up to about 500 m per pixel) that cover what is on screen, paints them into
 // one 2048 px texture and blends it over the base map. Nothing is fetched at the normal view or while time runs fast.
-const DET = { z: -1, key: '', want: '', wantAt: 0, loading: '', gen: 0, fade: 0, target: 0, off: 0, last: 0, warned: false, cache: new Map() };
-const detCanvas = document.createElement('canvas'); detCanvas.width = detCanvas.height = 2048;
-const detCtx = detCanvas.getContext('2d');
-const detTex = new THREE.CanvasTexture(detCanvas);
-detTex.colorSpace = THREE.SRGBColorSpace; detTex.generateMipmaps = false; detTex.minFilter = detTex.magFilter = THREE.LinearFilter;
-Object.assign(earthMat.uniforms, { det: { value: detTex }, detRect: { value: new THREE.Vector4(0, 0, 1, 1) }, detOn: { value: 0 } });
-const detUrl = (z, r, c) => `https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/BlueMarble_NextGeneration/default/500m/${z}/${r}/${c}.jpeg`;
-function detTile(url) {
+const DET = { key: '', want: '', wantAt: 0, loading: '', gen: 0, fade: 0, target: 0, off: 0, last: 0, warned: false, cache: new Map() };
+const detMake = () => { const c = document.createElement('canvas'); c.width = c.height = 2048; const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; return { ctx: c.getContext('2d'), tex: t }; };
+const detDay = detMake(), detNight = detMake();
+Object.assign(earthMat.uniforms, { det: { value: detDay.tex }, detN: { value: detNight.tex }, detRect: { value: new THREE.Vector4(0, 0, 1, 1) }, detOn: { value: 0 }, detSets: { value: new THREE.Vector2(0, 0) } });
+const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/';
+const detUrl = (night, z, r, c) => GIBS + (night ? `VIIRS_Black_Marble/default/2016-01-01/500m/${z}/${r}/${c}.png` : `BlueMarble_NextGeneration/default/500m/${z}/${r}/${c}.jpeg`);
+// Day tiles are cacheable for three days by the browser. NASA marks the night tiles "do not cache", and they are much
+// larger, so those are kept in the browser's Cache Storage instead (a static 2016 map never changes).
+let tileStore;
+async function nightTile(url) {
+  if (tileStore === undefined) tileStore = await caches.open('earth-live-tiles-v1').catch(() => null);
+  let r = tileStore && await tileStore.match(url);
+  if (!r) {
+    r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (tileStore) { tileStore.put(url, r.clone()).catch(() => {});
+      if (Math.random() < 0.02) tileStore.keys().then(k => { if (k.length > 600) k.slice(0, 200).forEach(x => tileStore.delete(x)); }); }   // keep the store bounded
+  }
+  return createImageBitmap(await r.blob());
+}
+function detTile(url, night) {
   let p = DET.cache.get(url);
   if (p) { DET.cache.delete(url); DET.cache.set(url, p); return p; }   // most recently used last
-  p = new Promise((ok, no) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = () => { DET.cache.delete(url); no(new Error('tile not reachable')); }; im.src = url; });
+  p = night ? nightTile(url) : new Promise((ok, no) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = () => no(new Error('tile not reachable')); im.src = url; });
+  p.catch(() => DET.cache.delete(url));
   DET.cache.set(url, p);
-  if (DET.cache.size > 128) DET.cache.delete(DET.cache.keys().next().value);
+  if (DET.cache.size > 160) DET.cache.delete(DET.cache.keys().next().value);
   return p;
 }
 const _dv = new THREE.Vector3();
@@ -269,24 +290,25 @@ function updateDetail(now) {
   const vis = Math.min(Math.acos(1 / d), (d - 1) * half * Math.max(1, cam.aspect) * 1.15) / D2R;   // how far from the centre the ground on screen reaches
   const z = Math.min(7, Math.floor(Math.log2(288 * 4 / (2 * vis / Math.max(0.3, Math.cos(lat * D2R))))));
   if (z < 3) { DET.target = 0; return; }
+  const mu = p.normalize().transformDirection(spin.matrixWorld).dot(U.sun.value);   // > 0: the centre of the view is in daylight
+  const day = mu > -0.25, night = mu < 0.25;                                          // fetch only the map that can be seen; both near the day/night line
   const span = 288 / 2 ** z, cols = 360 / span, rows = 180 / span;
   const c0 = ((Math.round((lon + 180) / span) - 2) % cols + cols) % cols, r0 = Math.min(rows - 4, Math.max(0, Math.round((90 - lat) / span) - 2));
-  const key = z + '/' + r0 + '/' + c0;
+  const key = z + '/' + r0 + '/' + c0 + (day ? 'd' : '') + (night ? 'n' : '');
   if (key === DET.key) { DET.target = 1; return; }
   if (key !== DET.want) { DET.want = key; DET.wantAt = now; return; }   // wait until the view has settled on this patch
   if (now - DET.wantAt < 350 || DET.loading === key) return;
   const gen = ++DET.gen; DET.loading = key;
-  const jobs = [];
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) jobs.push(detTile(detUrl(z, r0 + j, (c0 + i) % cols)));
-  Promise.all(jobs).then(ims => {
+  const set = nightSet => { const jobs = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) jobs.push(detTile(detUrl(nightSet, z, r0 + j, (c0 + i) % cols), nightSet)); return Promise.all(jobs); };
+  Promise.all([day ? set(false) : null, night ? set(true) : null]).then(([D, N]) => {
     if (gen !== DET.gen) return;   // the view moved on while these loaded
-    ims.forEach((im, k) => detCtx.drawImage(im, (k % 4) * 512, (k >> 2) * 512, 512, 512));
-    detTex.needsUpdate = true;
+    for (const [ims, t] of [[D, detDay], [N, detNight]]) if (ims) { ims.forEach((im, k) => t.ctx.drawImage(im, (k % 4) * 512, (k >> 2) * 512, 512, 512)); t.tex.needsUpdate = true; }
     earthMat.uniforms.detRect.value.set(c0 * span / 360, 1 - (r0 + 4) * span / 180, 4 * span / 360, 4 * span / 180);
+    earthMat.uniforms.detSets.value.set(D ? 1 : 0, N ? 1 : 0);
     DET.key = key; DET.target = 1;
   }).catch(err => {
     DET.off = performance.now() + 60000;   // try again in a minute
-    if (!DET.warned) { DET.warned = true; console.warn('[earth-live] sharper land tiles not reachable, keeping the base map: ' + err.message); }
+    if (!DET.warned) { DET.warned = true; console.warn('[earth-live] sharper map tiles not reachable, keeping the base map: ' + err.message); }
   }).finally(() => { if (DET.loading === key) DET.loading = ''; });
 }
 const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthMat);
@@ -714,7 +736,7 @@ $('replay').addEventListener('click', () => { sim = Date.now() - 864e5; setSpeed
 // ---------------------------------------------------------------- layers
 const LAYERS = [
   ['clouds', 'Clouds (real, last 24 h)', '#ffffff', v => U.cOn.value = +v],
-  ['detail', 'Sharper land when zoomed in', '#8fd0a0', v => { if (!v) DET.target = 0; }],
+  ['detail', 'Sharper land and city lights when zoomed in', '#8fd0a0', v => { if (!v) DET.target = 0; }],
   ['wind', 'Cloud motion (simulated)', '#c9b8ff', v => { U.wOn.value = +v; $('wxFlag').style.display = v ? '' : 'none'; }],
   ['sats', 'Satellites', '#9db6ff', v => satPts && (satPts.visible = v)],
   ['iss', 'Space station', '#ffd479', v => issRing.visible = v],
