@@ -39,3 +39,7 @@ composer.addPass(new RenderPass(scene, camera));
 export const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.35, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+
+export const spin = new THREE.Group(); root.add(spin); // Earth-fixed frame, rotated by sidereal time
+// Uniforms shared by the globe and the layers on it: Sun direction, cloud and wind settings.
+export const U = { sun: { value: new THREE.Vector3(1, 0, 0) }, cOn: { value: 1 }, time: { value: 0 }, wT: { value: 0 }, wOn: { value: 1 }, hasWind: { value: 0 }, wind: { value: null } };
