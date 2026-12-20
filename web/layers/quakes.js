@@ -78,6 +78,7 @@ export function buildQuakes(list) {
   quakes.forEach((q, i) => { q.v.toArray(pos, i * 3); sz[i] = q.mag; });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('mag', new THREE.BufferAttribute(sz, 1)); g.setAttribute('age', new THREE.BufferAttribute(al, 1));
+  if (quakePts) { quakePts.geometry.dispose(); quakePts.geometry = g; return; }   // a newer list: same markers object and shader, new points
   quakePts = new THREE.Points(g, new THREE.ShaderMaterial({
     uniforms: { px: { value: DPR } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `attribute float mag; attribute float age; uniform float px; varying float vA; varying vec3 vC;

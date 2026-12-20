@@ -16,7 +16,7 @@ import { updateDetail, earth, clouds } from './layers/surface.js';
 import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, mwU, milky } from './layers/sky.js';
 import { satU, worker, requestSats } from './layers/satellites.js';
 import { quakes, quakePts, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
-import { aurora, curtains, events, evPts, setAuroraKp, buildAurora, buildEvents } from './layers/aurora.js';
+import { aurora, events, setAuroraKp, buildAurora, buildEvents } from './layers/aurora.js';
 import { lit, addCity } from './layers/cities.js';
 import { addLabel, drawLabels } from './ui/labels.js';
 import { setSpeed } from './ui/time.js';
@@ -66,17 +66,12 @@ frameDisplay();
 function applyLive(L) {
   const first = !live, was = live || {};
   setLive(L);
-  const swap = (key, olds, build) => {            // rebuild one layer only when its data changed, keeping whether it was shown
-    if (!first && JSON.stringify(was[key]) === JSON.stringify(L[key])) return;
-    const vis = olds().map(o => o ? o.visible : true);
-    olds().forEach(o => { if (o) { o.parent?.remove(o); o.geometry?.dispose(); o.material?.uniforms?.g?.value?.dispose?.(); o.material?.dispose(); } });   // .g is the layer's own data texture
-    build();
-    olds().forEach((o, i) => { if (o) o.visible = vis[i]; });
-  };
+  // A layer is refilled only when its data changed. The layer keeps its objects, shaders and whether it is shown.
+  const changed = key => first || JSON.stringify(was[key]) !== JSON.stringify(L[key]);
   setAuroraKp(L.kp[L.kp.length - 1][1]);
-  swap('quakes', () => [quakePts], () => buildQuakes(L.quakes));
-  swap('aurora', () => [aurora, curtains], () => buildAurora(L.aurora));
-  swap('events', () => [evPts], () => buildEvents(L.events));
+  if (changed('quakes')) buildQuakes(L.quakes);
+  if (changed('aurora')) buildAurora(L.aurora);
+  if (changed('events')) buildEvents(L.events);
   $('wind').textContent = `${L.wind.proton_speed} km/s`;
   const kp = L.kp[L.kp.length - 1]; $('kp').textContent = `${kp[1].toFixed(1)} ${kp[1] >= 5 ? '(storm)' : kp[1] >= 4 ? '(active)' : '(quiet)'}`;
   $('aurT').textContent = 'for ' + new Date(L.aurora.fc).toISOString().slice(11, 16) + ' UTC';
