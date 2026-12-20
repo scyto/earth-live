@@ -17,13 +17,13 @@ srv.listen(0, '127.0.0.1', async () => {
   await page.goto('http://127.0.0.1:' + srv.address().port + '/');
   await page.waitForSelector('#load.done', { state: 'attached', timeout: 120000 });
   await page.waitForTimeout(2000);
-  await step('pointer readout over the globe', async () => { await page.mouse.move(640, 400); await page.mouse.move(650, 410); await page.waitForFunction(() => /°/.test(document.querySelector('#probe').textContent), null, { timeout: 8000 }).catch(() => {});
+  await step('pointer readout over the globe', async () => { await page.mouse.move(640, 400); let seen = false; for (let i = 0; i < 20 && !seen; i++) { await page.mouse.move(650 + i, 410); seen = await page.waitForFunction(() => /°/.test(document.querySelector('#probe').textContent), null, { timeout: 2000 }).then(() => true, () => false); }   // frames can be seconds apart without a graphics card
     if (!/°/.test(await page.textContent('#probe'))) throw new Error('no latitude and longitude shown'); });
   await step('drag and zoom', async () => { await page.mouse.down(); await page.mouse.move(760, 430, { steps: 6 }); await page.mouse.up(); await page.mouse.wheel(0, -600); await page.waitForTimeout(800); });
   await step('layer switches off and on', async () => { await click('#layB'); const n = await page.$$eval('#layers button[data-l]', b => b.length); if (!n) throw new Error('no layer switches'); for (let i = 1; i <= n; i++) { await click(`#layers button[data-l]:nth-of-type(${i})`); await page.waitForTimeout(80); await click(`#layers button[data-l]:nth-of-type(${i})`); } });
   await step('replay speeds, pause, back to live', async () => { for (const s of ['60', '900', '3600', '0', '1']) { await click(`[data-s="${s}"]`); await page.waitForTimeout(400); }
-    if (!/Live/.test(await page.textContent('#liveT'))) throw new Error('did not return to live'); });
-  await step('replay the last 24 hours', async () => { await click('#replay'); await page.waitForTimeout(800); if (/Live/.test(await page.textContent('#liveT'))) throw new Error('still live'); await click('[data-s="1"]'); });
+    await page.waitForFunction(() => /Live/.test(document.querySelector('#liveT').textContent), null, { timeout: 30000 }).catch(() => { throw new Error('did not return to live'); }); });
+  await step('replay the last 24 hours', async () => { await click('#replay'); await page.waitForFunction(() => !/Live/.test(document.querySelector('#liveT').textContent), null, { timeout: 30000 }).catch(() => { throw new Error('still live'); }); await click('[data-s="1"]'); });
   await step('tour on, a few seconds, tour off', async () => { await click('#tourB'); await page.waitForTimeout(5000); await click('#tourB'); });
   await step('click an earthquake in the list', async () => { if (await page.$('#qList .q')) { await click('#qList .q'); await page.waitForTimeout(1500); } });
   await step('look up a city from the built-in list', async () => { await page.fill('#city', 'Tokyo'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500); });
