@@ -99,7 +99,7 @@ function showProg() {
   const f = Object.values(prog.files), got = f.reduce((a, b) => a + b.got, 0), tot = f.reduce((a, b) => a + (b.tot || 1), 0);
   const p = (prog.tex / 7) * 0.4 + (tot ? got / tot : 0) * 0.6;
   $('bar').firstElementChild.style.width = (p * 100).toFixed(0) + '%';
-  $('lt').textContent = `Fetching the planet… ${(got / 1048576).toFixed(1)} MB`;
+  if (!prog.failed) $('lt').textContent = `Fetching the planet… ${(got / 1048576).toFixed(1)} MB`;
 }
 async function getFile(url, type) {
   const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
@@ -570,9 +570,20 @@ spin.add(waves);
 // Real shaking maps: for a recent quake that has a USGS ShakeMap, load its intensity contours (the lines of equal shaking,
 // from MMI 3.5 "weak, felt by some" upward) and draw them in USGS's own colours while the waves cross the area.
 const shakes = {}, shakeGroup = new THREE.Group(), _qv = new THREE.Vector3(); spin.add(shakeGroup);
-let shakeBusy = 0;
+let shakeBusy = 0, shakeHold = 0;
 function wantShake(q) {
-  if (!q.sm || !q.id || shakes[q.id] || shakeBusy >= 2 || Object.keys(shakes).length > 60) return;
+  if (!q.sm || !q.id || shakes[q.id] || shakeBusy >= 2) return;
+  const ids = Object.keys(shakes);
+  if (ids.length > 60) {
+    // Full: make room only by dropping a map whose earthquake is no longer in its six-hour window. Maps still in the window
+    // stay (also failed ones, so they are not asked for again), otherwise each drop would be re-requested on the next frame.
+    if (performance.now() < shakeHold) return;
+    const inWindow = new Set(quakes.filter(x => x.id && sim >= x.t && sim - x.t < 6 * 3600e3).map(x => x.id));
+    const old = ids.find(id => !inWindow.has(id) && (shakes[id].obj || shakes[id].done));
+    if (!old) { shakeHold = performance.now() + 5000; return; }   // nothing can go yet: look again in a few seconds
+    const o = shakes[old].obj; if (o) { shakeGroup.remove(o); o.geometry.dispose(); o.material.dispose(); for (const x of quakes) if (x.shake === o) { x.shake = null; x.reachSM = 0; } }
+    delete shakes[old];
+  }
   const k = shakes[q.id] = { obj: null, reach: 0 }; shakeBusy++;
   (async () => {
     const d = await (await fetch(`https://earthquake.usgs.gov/earthquakes/feed/v1.0/detail/${encodeURIComponent(q.id)}.geojson`)).json();
@@ -593,7 +604,7 @@ function wantShake(q) {
     k.obj = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false }));
     k.reach = Math.max(1, THREE.MathUtils.radToDeg(far)); shakeGroup.add(k.obj);
     for (const x of quakes) if (x.id === q.id) { x.shake = k.obj; x.reachSM = k.reach; }
-  })().catch(err => console.warn(`[earth-live] no ShakeMap contours for ${q.id}: ${err.message}`)).finally(() => { shakeBusy--; });
+  })().catch(err => console.warn(`[earth-live] no ShakeMap contours for ${q.id}: ${err.message}`)).finally(() => { shakeBusy--; k.done = true; });
 }
 function buildQuakes(list) {
   quakes = list.map(q => ({ lon: q[0], lat: q[1], depth: q[2], mag: q[3], t: q[4], place: q[5], alert: q[6], tsunami: q[7], id: q[8], sm: q[9], v: llv(q[1], q[0], 1.003) }));
@@ -910,7 +921,7 @@ function updateProbe(now) {
   if (!txt && evPts && evPts.visible) {
     ray.params.Points.threshold = 0.006 * camD;
     const h = ray.intersectObject(evPts)[0];
-    if (h && (!he || h.distance < he.distance + 0.02)) { const e = events[h.index]; txt = `${esc(e.name)} · ${EVN[e.type] || e.type} · GDACS ${esc(e.alert)}`; }
+    if (h && (!he || h.distance < he.distance + 0.02)) { const e = events[h.index]; txt = `${esc(e.name)} · ${esc(EVN[e.type] || e.type)} · GDACS ${esc(e.alert)}`; }
   }
   if (!txt) {
     const h = he;
@@ -1174,7 +1185,9 @@ function frameDisplay() {
 }
 if (DISPLAY) addEventListener('dblclick', () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); });
 const link = 'BroadcastChannel' in self ? new BroadcastChannel('earth-live') : null;
-let linkAt = -1e9;
+let linkAt = -1e9, peerAt = -1e9;
+if (link && DISPLAY) { const hi = () => link.postMessage({ hi: 1 }); hi(); setInterval(hi, 2000); }   // tells the console page a display is listening
+if (link && !DISPLAY) link.onmessage = e => { if (e.data && e.data.hi) peerAt = performance.now(); };
 if (link && DISPLAY) link.onmessage = e => {
   const m = e.data; if (!m || !m.p) return;
   linkAt = performance.now();
@@ -1184,7 +1197,7 @@ if (link && DISPLAY) link.onmessage = e => {
   for (const c of m.lit) if (!lit.some(x => x.n === c.n)) { lit.push(c); addCity(c, false); }
 };
 function sendLink() {
-  if (!link || DISPLAY) return;
+  if (!link || DISPLAY || performance.now() - peerAt > 6000) return;   // nothing is sent unless a display window has said hello lately
   const layers = {}; for (const [k] of LAYERS) layers[k] = layerOn[k] !== false;
   link.postMessage({ p: vcam.position.toArray(), sim, speed, layers, lit });
 }
@@ -1228,7 +1241,7 @@ function applyLive(L) {
   const swap = (key, olds, build) => {            // rebuild one layer only when its data changed, keeping whether it was shown
     if (!first && JSON.stringify(was[key]) === JSON.stringify(L[key])) return;
     const vis = olds().map(o => o ? o.visible : true);
-    olds().forEach(o => { if (o) { o.parent?.remove(o); o.geometry?.dispose(); o.material?.dispose(); } });
+    olds().forEach(o => { if (o) { o.parent?.remove(o); o.geometry?.dispose(); o.material?.uniforms?.g?.value?.dispose?.(); o.material?.dispose(); } });   // .g is the layer's own data texture
     build();
     olds().forEach((o, i) => { if (o) o.visible = vis[i]; });
   };
@@ -1250,7 +1263,8 @@ function stampLive() {
   if (live.server && !(live.server.direct && !Object.values(f0).some(x => x.at))) {
     const f = live.server.feeds || {}, bad = Object.keys(f).filter(k => f[k].ok === false);
     const why = k => f[k].http ? 'HTTP ' + f[k].http : (f[k].kind || 'error');
-    $('snap').textContent = `Live data ${live.server.direct ? 'fetched by this page' : 'from the local server'}, last update ${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.map(k => `${k} [${why(k)}]`).join(', ')})` : '');
+    const stale = Date.now() - snap > 6 * 3600e3;   // say plainly when the newest data is hours old (server offline or asleep)
+    $('snap').textContent = `${stale ? 'Data' : 'Live data'} ${live.server.direct ? 'fetched by this page' : 'from the local server'}, last update ${stale ? snap.toISOString().slice(0, 10) + ' ' : ''}${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.map(k => `${k} [${why(k)}]`).join(', ')})` : '');
     $('snap').title = bad.map(k => `${k}: ${f[k].error} · tried ${f[k].tried}, ${f[k].fails} in a row · showing data from ${f[k].at || 'the shipped snapshot'}`).join('\n');
     const key = bad.map(k => k + f[k].tried).join();
     if (key !== badKey) { badKey = key; bad.forEach(k => console.warn(`[earth-live] feed "${k}" not reachable: ${f[k].error} (tried ${f[k].tried}, ${f[k].fails} in a row). Details: ${live.server.direct ? 'window.earthFeeds in this console' : '/api/status'}`)); }
@@ -1352,10 +1366,11 @@ async function startDirect() {
   const tick = () => { for (const n in DIRECT) { const st = feedState[n]; if (!st.busy && Date.now() >= st.due) { st.busy = true; directFetch(n).finally(() => { st.busy = false; }); } } };
   tick(); setInterval(tick, 5000);
 }
+const optional = what => err => { console.warn(`[earth-live] ${what} did not load (${err.message}); carrying on without`); return null; };
 (async () => {
   try {
-    let [L, stars, lines, tle] = await Promise.all([getFile('data/live.json', 'json'), getFile('data/stars.json', 'json'), getFile('data/constellations.json', 'json'), getFile('data/active.txt', 'text'), texReady]);
-    buildStars(stars, lines);
+    let [L, stars, lines, tle] = await Promise.all([getFile('data/live.json', 'json'), getFile('data/stars.json', 'json').catch(optional('stars')), getFile('data/constellations.json', 'json').catch(optional('constellation lines')), getFile('data/active.txt', 'text'), texReady]);
+    if (stars) buildStars(stars, lines || []);
     applyLive(L);
     if (!L.server) {   // no data server: use the orbits this browser saved last time, if any
       try { const c = await feedStore.get('tle'); if (c && c.at > Date.parse(L.fetched)) { tle = c.body; tleAt = c.at; } } catch (e) {}
@@ -1370,12 +1385,12 @@ async function startDirect() {
     lit.forEach(c => addCity(c, false));
     $('load').classList.add('done');
   } catch (err) {
-    $('lt').textContent = 'Something did not load: ' + err.message;
+    prog.failed = true; $('lt').textContent = 'Something did not load: ' + err.message + '. Reload to try again.';
   }
 })();
 
 // ---------------------------------------------------------------- loop
-const clock = new THREE.Clock(); let frame = 0, idleT = 0;
+const clock = new THREE.Clock(); let frame = 0, idleT = 0, hudAt = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1), now = performance.now();
   if (milky && mwU.gain.value < MW_GAIN) mwU.gain.value = Math.min(MW_GAIN, mwU.gain.value + dt*0.5);   // fades in once its picture has arrived
@@ -1448,7 +1463,7 @@ renderer.setAnimationLoop(() => {
   controls.autoRotate = !reduce && !tourOn && now - lastTouch > 20000 && vcam.position.length() > 2.6; controls.autoRotateSpeed = 0.17;
   if (!flight && !(tourOn && follow) && !linked) controls.update(dt);
   sendLink();
-  if ((frame++ % 10) === 0) hud();
+  frame++; if (now - hudAt >= 150) { hudAt = now; hud(); }   // panels a few times a second, whatever the screen's refresh rate
   drawLabels(); for (const t of tickers) t();
   updateProbe(now);
   if (renderer.xr.isPresenting || LIGHT) renderer.render(scene, camera); else composer.render();
