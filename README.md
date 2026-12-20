@@ -79,7 +79,7 @@ If the page is embedded somewhere that blocks outside requests, it shows the shi
 
 ## Fresh clouds and winds
 
-Every 3 hours the publish workflow runs `tools/build_weather.py`, which fetches the newest two daily VIIRS (NOAA-20) mosaics from NASA GIBS and the newest GFS run from NOAA NOMADS, rebuilds `tex/clouds_live.jpg`, `tex/wind.png` and `data/weather.json`, and publishes the site with them. Nothing is committed back to the repository. If NASA or NOAA does not answer, that file is published as it was, and the on-screen note still says how old the cloud picture is.
+Every 3 hours the publish workflow runs `tools/build_weather.py`, which fetches the newest three daily VIIRS (NOAA-20) mosaics from NASA GIBS and the newest GFS run from NOAA NOMADS, rebuilds `tex/clouds_live.jpg`, `tex/wind.png` and `data/weather.json`, and publishes the site with them. Nothing is committed back to the repository. If NASA or NOAA does not answer, that file is published as it was, and the on-screen note still says how old the cloud picture is.
 
 ## Version and performance
 

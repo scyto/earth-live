@@ -8,8 +8,8 @@ Writes web/tex/clouds_live.jpg, web/tex/wind.png and web/data/weather.json. Run 
 Each half is independent: if the clouds or the winds cannot be fetched, that file is left as it was and the other
 is still built. Exit code 0 unless nothing at all could be built.
 
-Clouds: NASA GIBS, VIIRS (NOAA-20) corrected reflectance, the newest two daily mosaics. Today's is laid over
-yesterday's, and whatever neither covers keeps the previous picture.
+Clouds: NASA GIBS, VIIRS (NOAA-20) corrected reflectance, the newest three daily mosaics, each newer day laid over
+the older ones. Whatever none of them covers keeps the previous picture.
 Winds: NOAA GFS 1 degree, mean of 700 hPa (60%) and 500 hPa (40%), from the newest run on NOMADS, for the current hour.
 """
 import datetime as dt, io, json, os, sys, urllib.request
@@ -60,7 +60,7 @@ def build_clouds(web, now):
     out = os.path.join(web, 'tex', 'clouds_live.jpg')
     previous = np.asarray(Image.open(out).convert('L').resize((W, H)), dtype=np.float32) / 255
     days, used = [], []
-    for back in (1, 0):                      # yesterday, then today on top
+    for back in (2, 1, 0):                   # oldest first; today's passes are only partly in until late in the day
         day = (now - dt.timedelta(days=back)).strftime('%Y-%m-%d')
         try:
             img = np.asarray(Image.open(io.BytesIO(get(GIBS % (W, H, day)))).convert('RGB'), dtype=np.float32) / 255
