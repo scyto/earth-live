@@ -2,3 +2,5 @@ tests/.cache-test/
 node_modules/
 test-results/
 tests/.cache-smoke/
+__pycache__/
+*.pyc
