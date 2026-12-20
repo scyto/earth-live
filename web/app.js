@@ -176,6 +176,7 @@ const earthMat = new THREE.ShaderMaterial({
     ${CLOUD_GLSL}
     ${QUAKE_GLSL}
     uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; uniform vec2 qr[${MAXW}];
+    uniform sampler2D det; uniform vec4 detRect; uniform float detOn;
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     vec2 sphUv(vec3 d){ return vec2(atan(d.z, -d.x)/6.2831853, 1. - acos(clamp(d.y, -1., 1.))/3.14159265); }
     // Simulated ground ripple: while a quake's waves cross its felt area, the surface map (not the clouds) is nudged
@@ -208,6 +209,10 @@ const earthMat = new THREE.ShaderMaterial({
       float mu = dot(Ng, L);
       float dayMix = smoothstep(-0.10, 0.12, mu);
       vec3 albedo = texture2D(day, gUv).rgb;
+      // sharper land streamed in for the area on screen when zoomed in (one extra lookup; detRect = u0, v0, width, height of the patch)
+      vec2 dq = vec2(fract(gUv.x - detRect.x), gUv.y - detRect.y)/detRect.zw;
+      vec3 dcol = texture2D(det, clamp(dq, 0., 1.)).rgb;
+      if (detOn > 0. && dq.x > 0. && dq.x < 1. && dq.y > 0. && dq.y < 1.) { vec2 de = min(dq, 1. - dq); albedo = mix(albedo, dcol, smoothstep(0., 0.07, min(de.x, de.y))*detOn); }
       float water = texture2D(spec, gUv).r;
       float lum = dot(albedo, vec3(.3,.59,.11));
       albedo = max(mix(vec3(lum), albedo, 1.3), 0.);                          // a little more colour
@@ -234,6 +239,56 @@ const earthMat = new THREE.ShaderMaterial({
       #include <colorspace_fragment>
     }`
 });
+// ---------------------------------------------------------------- sharper land when zoomed in
+// The shipped day map is about 10 km per pixel. Once the view is closer than that can show, the page fetches only the
+// 16 NASA Blue Marble tiles (512 px each, up to about 500 m per pixel) that cover what is on screen, paints them into
+// one 2048 px texture and blends it over the base map. Nothing is fetched at the normal view or while time runs fast.
+const DET = { z: -1, key: '', want: '', wantAt: 0, loading: '', gen: 0, fade: 0, target: 0, off: 0, last: 0, warned: false, cache: new Map() };
+const detCanvas = document.createElement('canvas'); detCanvas.width = detCanvas.height = 2048;
+const detCtx = detCanvas.getContext('2d');
+const detTex = new THREE.CanvasTexture(detCanvas);
+detTex.colorSpace = THREE.SRGBColorSpace; detTex.generateMipmaps = false; detTex.minFilter = detTex.magFilter = THREE.LinearFilter;
+Object.assign(earthMat.uniforms, { det: { value: detTex }, detRect: { value: new THREE.Vector4(0, 0, 1, 1) }, detOn: { value: 0 } });
+const detUrl = (z, r, c) => `https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/BlueMarble_ShadedRelief_Bathymetry/default/500m/${z}/${r}/${c}.jpeg`;
+function detTile(url) {
+  let p = DET.cache.get(url);
+  if (p) { DET.cache.delete(url); DET.cache.set(url, p); return p; }   // most recently used last
+  p = new Promise((ok, no) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = () => { DET.cache.delete(url); no(new Error('tile not reachable')); }; im.src = url; });
+  DET.cache.set(url, p);
+  if (DET.cache.size > 128) DET.cache.delete(DET.cache.keys().next().value);
+  return p;
+}
+const _dv = new THREE.Vector3();
+function updateDetail(now) {
+  DET.fade += (DET.target - DET.fade) * 0.08; earthMat.uniforms.detOn.value = DET.fade < 0.004 ? 0 : DET.fade;
+  if (now - DET.last < 250) return; DET.last = now;
+  if (layerOn.detail === false || speed > 60 || now < DET.off || LIGHT) { DET.target = 0; return; }
+  const cam = eyeCam(), p = spin.worldToLocal(_dv.copy(cam.position)), d = p.length(), half = Math.tan(cam.fov * D2R / 2);
+  if ((d - 1) * 2 * half / innerHeight / D2R > 0.06) { DET.target = 0; return; }   // the base map is still sharp enough at this distance
+  const lat = Math.asin(p.y / d) / D2R, lon = Math.atan2(-p.z, p.x) / D2R;
+  const vis = Math.min(Math.acos(1 / d), (d - 1) * half * Math.max(1, cam.aspect) * 1.15) / D2R;   // how far from the centre the ground on screen reaches
+  const z = Math.min(7, Math.floor(Math.log2(288 * 4 / (2 * vis / Math.max(0.3, Math.cos(lat * D2R))))));
+  if (z < 3) { DET.target = 0; return; }
+  const span = 288 / 2 ** z, cols = 360 / span, rows = 180 / span;
+  const c0 = ((Math.round((lon + 180) / span) - 2) % cols + cols) % cols, r0 = Math.min(rows - 4, Math.max(0, Math.round((90 - lat) / span) - 2));
+  const key = z + '/' + r0 + '/' + c0;
+  if (key === DET.key) { DET.target = 1; return; }
+  if (key !== DET.want) { DET.want = key; DET.wantAt = now; return; }   // wait until the view has settled on this patch
+  if (now - DET.wantAt < 350 || DET.loading === key) return;
+  const gen = ++DET.gen; DET.loading = key;
+  const jobs = [];
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) jobs.push(detTile(detUrl(z, r0 + j, (c0 + i) % cols)));
+  Promise.all(jobs).then(ims => {
+    if (gen !== DET.gen) return;   // the view moved on while these loaded
+    ims.forEach((im, k) => detCtx.drawImage(im, (k % 4) * 512, (k >> 2) * 512, 512, 512));
+    detTex.needsUpdate = true;
+    earthMat.uniforms.detRect.value.set(c0 * span / 360, 1 - (r0 + 4) * span / 180, 4 * span / 360, 4 * span / 180);
+    DET.key = key; DET.target = 1;
+  }).catch(err => {
+    DET.off = performance.now() + 60000;   // try again in a minute
+    if (!DET.warned) { DET.warned = true; console.warn('[earth-live] sharper land tiles not reachable, keeping the base map: ' + err.message); }
+  }).finally(() => { if (DET.loading === key) DET.loading = ''; });
+}
 const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthMat);
 spin.add(earth);
 
@@ -659,6 +714,7 @@ $('replay').addEventListener('click', () => { sim = Date.now() - 864e5; setSpeed
 // ---------------------------------------------------------------- layers
 const LAYERS = [
   ['clouds', 'Clouds (real, last 24 h)', '#ffffff', v => U.cOn.value = +v],
+  ['detail', 'Sharper land when zoomed in', '#8fd0a0', v => { if (!v) DET.target = 0; }],
   ['wind', 'Cloud motion (simulated)', '#c9b8ff', v => { U.wOn.value = +v; $('wxFlag').style.display = v ? '' : 'none'; }],
   ['sats', 'Satellites', '#9db6ff', v => satPts && (satPts.visible = v)],
   ['iss', 'Space station', '#ffd479', v => issRing.visible = v],
@@ -1281,6 +1337,7 @@ renderer.setAnimationLoop(() => {
   }
   placeScene();
   requestSats();
+  updateDetail(now);
   // quake ages + seismic waves
   if (quakePts) {
     const ag = quakePts.geometry.attributes.age;
