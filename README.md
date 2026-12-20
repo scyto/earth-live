@@ -160,6 +160,7 @@ The data in `web/data` is a snapshot, used as the starting point and as the fall
 - Aurora, solar wind, Kp, GFS winds: NOAA
 - Natural events: GDACS
 - Stars and constellation lines: Hipparcos, via d3-celestial
+- Milky Way: NASA/Goddard Space Flight Center Scientific Visualization Studio, [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851); Gaia DR2: ESA/Gaia/DPAC
 - Earth day map: NASA Blue Marble. Night, normal and specular maps: from the three.js examples
 - Libraries: three.js (MIT), satellite.js (MIT), Looking Glass WebXR (Apache-2.0, with one small change marked in the file: it asks for a full screen window)
 
