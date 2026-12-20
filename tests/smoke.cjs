@@ -60,7 +60,7 @@ const MODES = [['normal', ''], ['second-screen display', '?display'], ['hologram
         await page.waitForFunction(() => document.querySelector('#holoBtn').textContent === 'Show on Looking Glass', null, { timeout: 60000 })
           .catch(() => problems.push('the hologram session did not end'));
         await page.waitForTimeout(1500);
-        for (let i = problems.length - 1; i >= n; i--) if (problems[i] === 'script error: Permission denied.') problems.splice(i, 1);
+        for (let i = problems.length - 1; i >= n; i--) if (/^script error: (Failed to execute 'getScreenDetails' on 'Window': )?Permission denied\.$/.test(problems[i])) problems.splice(i, 1);   // the display window cannot be placed without a screen; browser versions word it differently
       }
       console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}${problems.length ? '\n     ' + problems.join('\n     ') : ''}`);
       failed += problems.length ? 1 : 0;
