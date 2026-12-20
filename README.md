@@ -172,7 +172,7 @@ Example: `?holo&depth=0.5&focus=0.8&sky=60`. Other keys: `&auto` starts the holo
 
 ## Layout
 
-- `web/` the app: `index.html`, `app.js`, `sat-worker.js`, vendored libraries in `lib/`, textures in `tex/`, data snapshots in `data/`
+- `web/` the app: `index.html`, `app.js`, shared helpers in `core/` (numbers, document helpers, globe directions, Sun and Moon positions), the city list in `data/places.js`, `sat-worker.js`, vendored libraries in `lib/`, textures in `tex/`, data snapshots in `data/`
 - `server/` the local data server (`earth_server.py`, standard library only); fetched feeds are kept in `server/cache/`
 - `tools/` Python scripts that turn raw feeds into the files in `web/data` and `web/tex`
 
