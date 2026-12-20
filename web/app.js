@@ -423,6 +423,33 @@ function buildStars(arr, lines) {
   starGroup.add(constel);
   return n;
 }
+// The Milky Way: NASA's all-sky map of 1.7 billion Gaia stars (the bright ones are left out; ours are drawn as points on top).
+// It is a plain right ascension / declination map, so each pixel's own sky direction picks its place in the picture.
+// Kept dim on purpose: next to a sunlit Earth the real Milky Way would be far too faint to see at all.
+const MW_GAIN = qnum('mw', 1);
+const mwU = { ...starU, map: { value: null }, gain: { value: 0 } };
+let milky = null, mwWant = 1;
+new THREE.TextureLoader().load('tex/milkyway_4096.jpg', t => {
+  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping;
+  mwU.map.value = t;
+  milky = new THREE.Mesh(new THREE.SphereGeometry(940, 96, 48), new THREE.ShaderMaterial({
+    uniforms: mwU, side: THREE.BackSide, depthWrite: false, depthTest: false,
+    vertexShader: `varying vec3 vD;
+      ${STAR_PROJ}
+      void main(){ gl_Position = starPos(position); vD = position;
+        if (plane > 0.) {   // flat backdrop: carry the sky direction in a form that stays exact across each flat triangle
+          mat3 RM = mat3(viewMatrix)*mat3(modelMatrix); vec3 d = RM*normalize(position);
+          vD = vec3(d.xy/-min(d.z, -0.08), -1.)*RM; } }`,
+    fragmentShader: `uniform sampler2D map; uniform float gain; varying vec3 vD; varying float vK;
+      void main(){ if (vK < .999) discard; vec3 d = normalize(vD);
+        vec2 uv = vec2(0.5 - atan(-d.z, d.x)/6.2831853, 0.5 + asin(clamp(d.y, -1., 1.))/3.14159265);   // picture centre is 0 h, right ascension grows to the left
+        gl_FragColor = vec4(texture2D(map, uv).rgb*gain, 1.);
+        #include <colorspace_fragment>
+      }`
+  }));
+  milky.renderOrder = -10; milky.frustumCulled = false; milky.visible = !!mwWant;
+  starGroup.add(milky);
+}, undefined, () => console.warn('[earth-live] Milky Way picture tex/milkyway_4096.jpg did not load; the sky stays black behind the stars'));
 let constel = null, wxKey = '';
 
 // ---------------------------------------------------------------- satellites
@@ -750,6 +777,7 @@ const LAYERS = [
   ['aurora', 'Aurora', '#5dffa8', v => { aurora && (aurora.visible = v); curtains && (curtains.visible = v); }],
   ['events', 'Natural events', '#ffb38a', v => evPts && (evPts.visible = v)],
   ['stars', 'Star patterns', '#5d7fa8', v => constel && (constel.visible = v)],
+  ['milky', 'Milky Way', '#b9a98f', v => { mwWant = +v; if (milky) milky.visible = v; }],
   ['labels', 'Labels', '#e9eef5', v => $('labels').style.display = v ? '' : 'none']
 ];
 const layerOn = {};
@@ -1328,6 +1356,7 @@ async function startDirect() {
 const clock = new THREE.Clock(); let frame = 0, idleT = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1), now = performance.now();
+  if (milky && mwU.gain.value < MW_GAIN) mwU.gain.value = Math.min(MW_GAIN, mwU.gain.value + dt*0.5);   // fades in once its picture has arrived
   const linked = DISPLAY && now - linkAt < 3000;   // a console page is driving this display
   sim += dt * 1000 * speed;
   if (!linked && speed > 1 && sim >= Date.now()) setSpeed(1);   // the replay caught up with the present: back to live
