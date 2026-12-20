@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install --quiet numpy pillow   # only the weather builder's tests need these
       - run: python -m unittest discover -s tests -v
 
   page:
@@ -47,3 +48,18 @@ jobs:
         run: node tests/smoke.cjs
         env:
           PYTHON: python
+
+  weather:
+    # A trial run of the cloud and wind builder against the real sources, for pull requests that change it
+    # (branches with "weather" in the name). It needs the network, so it reports but never blocks.
+    name: Weather build (trial)
+    if: github.event_name == 'pull_request' && contains(github.head_ref, 'weather')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet numpy pillow eccodes
+      - run: python tools/build_weather.py web && cat web/data/weather.json && ls -l web/tex/clouds_live.jpg web/tex/wind.png
