@@ -29,13 +29,28 @@ take on the same idea. It shares no code, assets or branding with the original.
 ## Run it
 
 ```
-cd web
-python3 -m http.server 8000
+python3 server/earth_server.py
 ```
 
 Then open http://localhost:8000 in Chrome, Edge or Firefox.
 
-Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Layers** in the control bar chooses what is drawn on the globe.
+The server needs only Python 3 (no packages). It serves the page and keeps the data current in the background: earthquakes every minute, solar wind every 2 minutes, the aurora oval every 5, the Kp index every 10, storms and other events every 15, and satellite orbits every 4 hours. The page picks up new data by itself within a minute (new orbits on the next reload), and the footer shows the time of the last update and names any feed that could not be reached. If a feed is down, the last good copy is kept. `http://localhost:8000/api/status` lists every feed, and `python3 server/earth_server.py --once` fetches everything once and prints the result.
+
+When a source cannot be reached, the server prints what went wrong, with the HTTP status code where there is one, the kind of failure (`http`, `dns`, `timeout`, `tls`, `network`, or `content` when the reply was not the expected data), the URL, how many times in a row it has failed, and which data is being shown instead. The same details are in `/api/status`, in the browser console, and in the tooltip of the footer line, which names the feed and its code. Add `--debug` for a full Python traceback on every failure.
+
+The cloud photos and wind field are not refreshed yet (see the roadmap).
+
+### Without the server (any static host)
+
+The server is optional. `web/` is a self-contained static site: serve it from any static host (GitHub Pages, Azure Static Web Apps, `python3 -m http.server`) and the page fetches the same feeds itself, on the same timers, straight from the sources, all of which allow requests from a web page. The last good copy of each feed is kept in the browser's own storage, so a reload or a source being down still shows the newest data that browser has seen, and the data snapshot in `web/data` is the fallback before that. Fresh satellite orbits are used from the next reload. Failures are reported in the footer and the browser console, and `window.earthFeeds` in the console shows every feed. A browser does not reveal why a cross-site request failed, so for the exact error code of an unreachable source use the server.
+
+If the page is embedded somewhere that blocks outside requests, it shows the shipped snapshot and says so.
+
+Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Replay 24 h** rewinds a day and plays it back up to the present, and the speed buttons set how fast. Time never runs ahead of now, because earthquakes, weather and events cannot be predicted. **Layers** in the control bar chooses what is drawn on the globe.
+
+**Sharper land and city lights when zoomed in**: the shipped maps are about 10 km per pixel. When you zoom in and stop, the page fetches only the 16 NASA tiles (GIBS, up to about 500 m per pixel) that cover what is on screen and blends them over the base map: Blue Marble by day, Black Marble 2016 city lights by night, both near the day/night line. Nothing extra is fetched at the normal view or while time runs fast, and it can be turned off under Layers.
+
+**Light up a city** takes any city or town in the world (for example `Kirkland, WA`), or `lat, lon`. Names outside the small built-in list are looked up with OpenStreetMap's Nominatim service, with Open-Meteo's geocoder as a fallback, so the text you type is sent to those services. Results are remembered in the browser.
 
 ## Display mode (Looking Glass HLD, or any second screen)
 
@@ -106,13 +121,14 @@ Example: `?holo&depth=0.5&focus=0.8&sky=60`. Other keys: `&auto` starts the holo
 ## Layout
 
 - `web/` the app: `index.html`, `app.js`, `sat-worker.js`, vendored libraries in `lib/`, textures in `tex/`, data snapshots in `data/`
+- `server/` the local data server (`earth_server.py`, standard library only); fetched feeds are kept in `server/cache/`
 - `tools/` Python scripts that turn raw feeds into the files in `web/data` and `web/tex`
 
-The data in `web/data` is a snapshot. A local server that refreshes the feeds on a timer is planned.
+The data in `web/data` is a snapshot, used as the starting point and as the fallback when a feed cannot be reached.
 
 ## Roadmap
 
-1. A local server that keeps every feed live
+1. Fresher cloud imagery with a 24-hour history, so clouds move through the whole replay, and refreshed winds
 2. Unattended kiosk mode
 3. Rain, snow and temperature layers
 
@@ -120,7 +136,8 @@ The data in `web/data` is a snapshot. A local server that refreshes the feeds on
 
 - Imagery and clouds: NASA (VIIRS on NOAA-20 via GIBS, Blue Marble)
 - Orbits: CelesTrak
-- Earthquakes: USGS
+- Earthquakes and shaking maps (ShakeMap intensity contours): USGS
+- Place lookup: OpenStreetMap Nominatim (data © OpenStreetMap contributors), Open-Meteo geocoding (GeoNames)
 - Aurora, solar wind, Kp, GFS winds: NOAA
 - Natural events: GDACS
 - Stars and constellation lines: Hipparcos, via d3-celestial

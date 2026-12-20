@@ -179,22 +179,23 @@ body.light #floor{display:block}
 <section id="bot" class="panel">
   <div class="row">
     <span class="lbl">Time</span>
-    <button data-s="1" aria-pressed="true">Live</button>
-    <button data-s="60">1 min/s</button>
-    <button data-s="900">15 min/s</button>
-    <button data-s="3600">1 h/s</button>
-    <button data-s="0">Pause</button>
-    <button id="replay" title="Rewind 24 hours and replay earthquakes and their waves">Replay 24 h</button>
+    <button data-s="1" aria-pressed="true" title="Now">Live</button>
+    <button id="replay" aria-pressed="false" title="Rewind 24 hours and replay up to now: earthquakes and their waves, satellites, the sun and moon">Replay 24 h</button>
+    <span class="lbl" title="How fast the replay runs">at</span>
+    <button data-s="60" aria-pressed="false" title="Replay speed">1 min/s</button>
+    <button data-s="900" aria-pressed="false" title="Replay speed">15 min/s</button>
+    <button data-s="3600" aria-pressed="false" title="Replay speed">1 h/s</button>
+    <button data-s="0" aria-pressed="false">Pause</button>
     <span class="sep"></span>
     <button id="layB" aria-pressed="false" title="Choose what is drawn on the globe">Layers</button>
     <button id="tourB" aria-pressed="false">Tour</button>
     <button id="lkgB" title="Show the globe as a hologram on a Looking Glass light field display">Looking Glass</button>
     <button id="more" aria-pressed="false">Data</button>
-    <form id="here" class="row" autocomplete="off"><input id="city" type="text" list="cityList" placeholder="Light up a city" aria-label="City to light up"><button type="submit">Here</button></form>
+    <form id="here" class="row" autocomplete="off"><input id="city" type="text" list="cityList" placeholder="Light up a city" aria-label="City or town to light up" title="Any city or town, for example Kirkland, WA. Names outside the built-in list are looked up with OpenStreetMap, so the text you type is sent to that service."><button type="submit">Here</button></form>
     <datalist id="cityList"></datalist>
   </div>
   <div class="row" id="layers"></div>
-  <div id="foot">Imagery and clouds: NASA (VIIRS, NOAA-20, Blue Marble) · Orbits: CelesTrak · Quakes: USGS · Aurora, solar wind: NOAA SWPC · Events: GDACS · Stars: Hipparcos via d3-celestial · Seismic waves, aurora curtains and cloud motion are simulated from the real data · Not a warning service · <span id="snap"></span></div>
+  <div id="foot">Imagery and clouds: NASA (VIIRS, NOAA-20, Blue Marble) · Orbits: CelesTrak · Quakes and shaking maps: USGS · Aurora, solar wind: NOAA SWPC · Events: GDACS · Stars: Hipparcos via d3-celestial · Seismic waves, aurora curtains and cloud motion are simulated from the real data · Not a warning service · <span id="snap"></span></div>
 </section>
 
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/jsm/"}}</script>
