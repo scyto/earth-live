@@ -54,13 +54,28 @@ worker.onmessage = e => {
   if (!satHave || m.t <= sim || satF() < 0 || satF() > 3) {   // first data, a late answer or a time jump: just show it
     at.position.array.set(m.pos); at.posB.array = m.pos; at.position.needsUpdate = at.posB.needsUpdate = true;
     satTA = satTB = m.t; satNext = null;
-  } else { satNext = m; takeNext(); }
+  } else if (m.t < satTB) rebase(m);   // nearer than the current target: the replay was slowed down, so aim at this one now
+  else { satNext = m; takeNext(); }
   satHave = true; satU.f.value = Math.max(0, Math.min(satF(), 1.5));
   if (m.iss) { issInfo = m.iss; issRing.geometry.attributes.position.array.set(m.iss.ring); issRing.geometry.attributes.position.needsUpdate = true; }
   satBusy = false;
 };
 export let satTA = 0, satTB = 0, satHave = false, satSent = 0, satRT = 80;
 export const satF = () => satTB > satTA ? (sim - satTA) / (satTB - satTA) : 0;
+// The one case that still needs every satellite worked out in script: the replay speed dropped, so the current target is far
+// ahead and a nearer one has arrived. Where each satellite is drawn right now becomes the start, and the new keyframe the target.
+function rebase(m) {
+  const at = satPts.geometry.attributes, A = at.position.array, B = at.posB.array, f = Math.min(satF(), 1.5);
+  for (let i = 0; i < A.length; i += 3) {
+    const ax = A[i], ay = A[i + 1], az = A[i + 2], bx = B[i], by = B[i + 1], bz = B[i + 2];
+    const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz);
+    if (la < 0.7 || lb < 0.7) { A[i] = bx; A[i + 1] = by; A[i + 2] = bz; continue; }
+    const x = ax + (bx - ax) * f, y = ay + (by - ay) * f, z = az + (bz - az) * f, k = (la + (lb - la) * f) / (Math.hypot(x, y, z) || 1);
+    A[i] = x * k; A[i + 1] = y * k; A[i + 2] = z * k;
+  }
+  at.posB.array = m.pos; at.position.needsUpdate = at.posB.needsUpdate = true;
+  satTA = sim; satTB = m.t; satNext = null;
+}
 export let satNext = null;   // a keyframe that has arrived and is waiting for the glide to reach B
 function takeNext() {
   if (!satNext || (satTB > satTA && sim < satTB)) return;
