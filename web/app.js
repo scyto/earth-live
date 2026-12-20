@@ -121,7 +121,9 @@ const spin = new THREE.Group(); root.add(spin); // Earth-fixed frame, rotated by
 const U = { sun: { value: new THREE.Vector3(1, 0, 0) }, cOn: { value: 1 }, time: { value: 0 }, wT: { value: 0 }, wOn: { value: 1 }, hasWind: { value: 0 }, wind: { value: null } };
 // Simulated cloud motion: a flow map built from the average wind belts (easterly trades,
 // mid-latitude westerlies, polar easterlies) plus slow eddies, applied to the real cloud photo.
+const WMAX = 6;   // hours: the furthest the clouds are moved from where the photo shows them
 const CLOUD_GLSL = `
+  const float WMAX = ${WMAX}.;
   uniform float wT, wOn, hasWind; uniform sampler2D wind;
   vec2 flowAt(vec2 uv){
     float lat = (uv.y - 0.5)*3.14159;
@@ -137,12 +139,16 @@ const CLOUD_GLSL = `
   }
   float cloudAt(sampler2D t, vec2 uv){
     if (wOn < 0.5) return texture2D(t, uv).r;
-    float P = 8.0, ph0 = fract(wT/P), ph1 = fract(wT/P + 0.5);
-    vec2 f = flowAt(uv)*P;
-    float c0 = texture2D(t, uv - f*(ph0 - 0.5)).r, c1 = texture2D(t, uv - f*(ph1 - 0.5)).r;
-    return mix(c0, c1, abs(ph0 - 0.5)*2.);
+    // Trace each point back along the wind for the time elapsed since the photo, and read the photo once there.
+    // One sample keeps the clouds as sharp as the photo (the old method blended two shifted copies, which blurred them).
+    // The trace is capped: beyond a few hours a single wind field stops being a fair guide.
+    float h = clamp(wT, -WMAX, WMAX)/4.;
+    vec2 p = uv;
+    for (int i = 0; i < 4; i++) { p -= flowAt(p)*h; p.y = clamp(p.y, 0.002, 0.998); }
+    return texture2D(t, p).r;   // the cloud map repeats in longitude, so no seam at the date line
   }
   float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;
+T.cloud.wrapS = THREE.RepeatWrapping;
 const earthMat = new THREE.ShaderMaterial({
   uniforms: { sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud } },
   vertexShader: `
@@ -178,16 +184,17 @@ const earthMat = new THREE.ShaderMaterial({
       float ndl = max(dot(N, L), 0.);
       vec3 col = albedo*sunCol*ndl*1.35*(1. - 0.55*cs) + albedo*vec3(0.010,0.016,0.034) + vec3(0.0006,0.0012,0.003);   // night side keeps a faint blue surface
       vec3 H = normalize(L + V);
-      float fr = 0.03 + 0.97*pow(1. - max(dot(Ng, V), 0.), 5.);
+      float fr = 0.03 + 0.97*pow(clamp(1. - dot(Ng, V), 0., 1.), 5.);   // clamped: a base a hair below zero makes pow() return NaN, which the glow pass spreads into a black square
       float sp = pow(max(dot(mix(N, Ng, .8), H), 0.), 600.)*water*(1. - c);
       float sh = pow(max(dot(Ng, H), 0.), 40.)*water*(1. - c)*0.08;
       col += sunCol*(sp*(0.3 + fr*2.) + sh*0.35)*smoothstep(0., 0.08, mu);
       col += vec3(0.02,0.05,0.1)*water*fr*dayMix;
       vec3 lights = pow(texture2D(night, vUv).rgb, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
       col += lights*(1. - dayMix)*(1. - 0.8*c);
-      float rim = pow(1. - max(dot(Ng, V), 0.), 2.4);
+      float rim = pow(clamp(1. - dot(Ng, V), 0., 1.), 2.4);
       vec3 sky = mix(vec3(1.0,0.42,0.16), vec3(0.36,0.62,1.0), smoothstep(-0.12, 0.06, mu));   // orange only along the day/night line
       col = mix(col, sky*1.15, rim*smoothstep(-0.2, 0.2, mu)*0.65);
+      col = max(col, vec3(0.));
       gl_FragColor = vec4(col, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -294,7 +301,7 @@ function buildStars(arr, lines) {
   starGroup.add(constel);
   return n;
 }
-let constel = null;
+let constel = null, wxKey = '';
 
 // ---------------------------------------------------------------- satellites
 const satU = { sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 } };
@@ -412,7 +419,7 @@ function buildAurora(a) {
         float shimmer = 0.8 + 0.2*sin(vUv.x*160. + time*0.9 + sin(vUv.x*37. - time*.4)*3.);
         float i = smoothstep(0.04, 0.5, v)*shimmer;
         vec3 col = mix(vec3(.15,1.,.45), vec3(.9,.25,.6), smoothstep(.5,.95,v));
-        vec3 V = normalize(cameraPosition - vP); float limb = 1. + 2.*pow(1. - max(dot(normalize(vN), V), 0.), 2.);
+        vec3 V = normalize(cameraPosition - vP); float limb = 1. + 2.*pow(clamp(1. - dot(normalize(vN), V), 0., 1.), 2.);
         gl_FragColor = vec4(col*i*night*0.9*limb, 1.);
       }`
   }));
@@ -462,10 +469,10 @@ function buildAurora(a) {
       float n1(float x){ float i = floor(x), f = fract(x); return mix(h(i), h(i+1.), f*f*(3.-2.*f)); }
       void main(){
         float x = vLon*6.0;
-        float rays = 0.35 + 0.65*pow(n1(x + time*0.8)*n1(x*2.3 - time*1.3 + 7.), 0.7);
+        float rays = 0.35 + 0.65*pow(max(n1(x + time*0.8)*n1(x*2.3 - time*1.3 + 7.), 0.), 0.7);
         float pulse = 0.75 + 0.25*sin(time*0.7 + vLon*0.05);
         float strength = smoothstep(3., 40., vVal);
-        float prof = smoothstep(0., 0.08, vV)*pow(1. - vV, 1.6);
+        float prof = smoothstep(0., 0.08, vV)*pow(clamp(1. - vV, 0., 1.), 1.6);
         vec3 green = vec3(0.2, 1.0, 0.45), red = vec3(0.95, 0.2, 0.35);
         vec3 col = mix(green, red, smoothstep(0.35, 0.95, vV)*(0.4 + 0.12*kp));
         col += vec3(0.6, 0.3, 1.0)*smoothstep(0.06, 0.0, vV)*0.5;
@@ -937,7 +944,7 @@ let live = null;
     $('qSrc').textContent = `USGS, magnitude 2.5 and up · snapshot ${ago(Date.now() - snap)}`;
     if (L.wind_gfs) {
       new THREE.TextureLoader().load('tex/wind.png', t => { t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.wrapS = THREE.RepeatWrapping; U.wind.value = t; U.hasWind.value = 1; });
-      $('wxFlag').textContent = `Simulated weather: clouds drift on real NOAA GFS winds (${L.wind_gfs}). The clouds are real satellite photos; their motion between photos is modelled.`;
+      wxKey = '';
     }
     lit.forEach(c => addCity(c, false));
     $('load').classList.add('done');
@@ -953,7 +960,16 @@ renderer.setAnimationLoop(() => {
   const linked = DISPLAY && now - linkAt < 3000;   // a console page is driving this display
   sim += dt * 1000 * speed;
   U.time.value += dt;
-  if (live) U.wT.value = (sim - Date.parse(live.fetched)) / 36e5;
+  if (live) {
+    U.wT.value = (sim - Date.parse(live.fetched)) / 36e5;
+    const mv = Math.max(-WMAX, Math.min(WMAX, U.wT.value)), key = mv.toFixed(1) + (Math.abs(U.wT.value) > WMAX);
+    if (key !== wxKey && live.wind_gfs) {   // say how far the clouds have been moved, and when the photo is too old to move honestly
+      wxKey = key;
+      const hrs = Math.abs(mv) < 0.05 ? 'not moved yet' : `moved ${Math.abs(mv).toFixed(1)} h ${mv > 0 ? 'forward' : 'back'}`;
+      const old = Math.abs(U.wT.value) > WMAX ? ` The photos are ${Math.round(Math.abs(U.wT.value))} h from the shown time, so motion stops at ${WMAX} h.` : '';
+      $('wxFlag').textContent = `Simulated weather: the clouds are real satellite photos, ${hrs} along real NOAA GFS winds (${live.wind_gfs}).${old}`;
+    }
+  }
   if (HOLO) {
     if (holoAim) holoAim();
     root.quaternion.copy(vcam.quaternion).invert();
