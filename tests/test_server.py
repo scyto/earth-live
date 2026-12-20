@@ -14,6 +14,10 @@ class Checks(unittest.TestCase):
         self.assertFalse(es.SHAPE['kp']([]))
         with self.assertRaises(Exception): es.SHAPE['quakes']({'error': 'rate limited'})
         with self.assertRaises(Exception): es.SHAPE['aurora']({'coordinates': []})
+        self.assertTrue(es.SHAPE['wind']([{'proton_speed': 412, 'time_tag': 't'}]))
+        self.assertTrue(es.SHAPE['wind']({'WindSpeed': '398', 'TimeStamp': 't'}))
+        for bad in ({'error': 'temporarily unavailable'}, [], [{'proton_speed': 'n/a'}], {'WindSpeed': None}):
+            with self.assertRaises(Exception): es.SHAPE['wind'](bad)
 
     def test_tle_check(self):
         with open(os.path.join(ROOT, 'web', 'data', 'active.txt'), encoding='utf-8') as f: self.assertGreater(es.check_tle(f.read()), 1000)

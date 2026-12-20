@@ -41,15 +41,25 @@ def log(*a):
 
 # ---------------------------------------------------------------- checking a reply is the feed it should be
 # The server does not convert feeds. It fetches, keeps the last good copy of each one exactly as it arrived, and reports
-# what happened. The page has the one converter (web/app.js, FEEDS), so server and page can never disagree on a number.
+# what happened. The page has the one converter (web/feeds.js), so server and page can never disagree on a number.
 # These checks only make sure a reply is the feed it should be before it replaces the last good copy.
 SHAPE = {
     'quakes': lambda d: isinstance(d['features'], list),
     'aurora': lambda d: isinstance(d['coordinates'], list) and d['Forecast Time'],
     'kp':     lambda d: isinstance(d, list) and len(d) > 0,
-    'wind':   lambda d: len(d) > 0,
+    'wind':   lambda d: wind_speed(d) is not None,
     'gdacs':  lambda d: isinstance(d['features'], list),
 }
+
+
+def wind_speed(d):
+    """The speed in a solar wind reply, read the way the page reads it. Raises when the reply holds no speed."""
+    w = d[0] if isinstance(d, list) else d
+    v = w.get('proton_speed')
+    if v is None: v = w['WindSpeed']
+    v = float(v)
+    if v != v or v in (float('inf'), float('-inf')): raise ValueError('no wind speed')
+    return v
 
 
 def check_tle(text):
