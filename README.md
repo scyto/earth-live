@@ -89,6 +89,8 @@ The hosted site shows the commit it was built from at the end of the footer, and
 
 Add `?perf` to the address for an overlay with frames per second, the longest gap between frames, script time per frame, graphics card time per frame (where the browser reports it), draw calls and texture counts. It works together with the other modes, for example `?holo&perf`.
 
+Cloud motion is worked out once into a texture and read from there, instead of being traced along the wind for every pixel of every frame. When you zoom in far enough that the extra resampling would soften the clouds, the page goes back to tracing per pixel, so close-ups stay as sharp as the photo. `?bake=0` switches the texture off everywhere. A running hologram still traces per pixel, because the texture has not been tried on a Looking Glass yet: `?holo&bake=1` turns it on there, and `?perf` shows what it saves.
+
 ## Checks
 
 Every pull request, and every publish of the hosted site, runs `.github/workflows/checks.yml`: the server's unit tests on Linux, Windows and macOS, and a headless Chromium run that loads the page in its three modes and fails on any script or shader error. A change that fails is not published. To run them yourself:
