@@ -46,6 +46,22 @@ srv.listen(0, '127.0.0.1', async () => {
     await kiosk.waitForSelector('#load.done', { state: 'attached', timeout: 120000 });
   });
   await kiosk.close();
+  // A layer switched off before its file has arrived must stay off when the file lands (the orbits and stars load after the page opens).
+  await step('a layer switched off before its data arrives stays off', async () => {
+    const late = await browser.newPage({ viewport: { width: 1280, height: 800 } }); late.on('pageerror', e => errors.push('late: ' + e.message));
+    await late.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
+    let release; const held = new Promise(r => { release = r; });
+    await late.route(u => /\/data\/(active\.txt|stars\.json)$/.test(u.pathname), async r => { await held; await r.continue(); });
+    await late.goto('http://127.0.0.1:' + srv.address().port + '/', { waitUntil: 'commit', timeout: 120000 });
+    await late.waitForSelector('#load.done', { state: 'attached', timeout: 120000 });
+    await late.evaluate(() => { for (const l of ['sats', 'stars']) document.querySelector(`#layers [data-l="${l}"]`).click(); });
+    release();
+    await late.waitForFunction(() => /^[\d,.\s]+tracked objects/.test(document.querySelector('#satN').textContent), null, { timeout: 120000 });
+    await late.waitForTimeout(1500);
+    const drawn = await late.evaluate(() => window.earthDrawn());
+    if (drawn.satellites !== false || drawn.starPatterns !== false) throw new Error('expected both to exist and be hidden: ' + JSON.stringify(drawn));
+    await late.close();
+  });
   await browser.close(); srv.close();
   if (errors.length) { console.log('\n' + errors.join('\n')); process.exit(1); }
 });

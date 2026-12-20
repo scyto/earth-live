@@ -1,9 +1,10 @@
 // The globe: day and night surface, clouds moved by real winds, atmosphere, and the earthquake ground ripple.
 import * as THREE from 'three';
 import { U } from '../core/stage.js';
-import { mgr, tex } from '../core/loading.js';
+import { mgr, tex, lateTex } from '../core/loading.js';
 
-export const T = { day: tex('earth_day_4096.jpg', 1), night: tex('earth_lights_2048.jpg', 1), nrm: tex('earth_normal_2048.jpg'), spec: tex('earth_specular_2048.jpg'), cloud: tex('clouds_live.jpg') };
+export const T = { day: tex('earth_day_4096.jpg', 1), night: tex('earth_lights_2048.jpg', 1), nrm: tex('earth_normal_2048.jpg'), spec: tex('earth_specular_2048.jpg'), cloud: lateTex('clouds_live.jpg') };
+// The loading screen waits for the four small surface maps only. The cloud photo is the largest file and fades in when it arrives.
 export const texReady = new Promise(r => { mgr.onLoad = r; });
 // Simulated cloud motion: a flow map built from the average wind belts (easterly trades,
 // mid-latitude westerlies, polar easterlies) plus slow eddies, applied to the real cloud photo.

@@ -36,6 +36,8 @@ const MODES = [['normal', ''], ['second-screen display', '?display'], ['hologram
       catch (e) { problems.push('the loading screen never went away: ' + await page.textContent('#lt').catch(() => '?')); }
       await page.waitForFunction(() => window.earthFeeds && window.earthFeeds.quakes && window.earthFeeds.quakes.srvAt && window.earthFeeds.kp.srvAt && window.earthFeeds.aurora.srvAt, null, { timeout: 60000 })
         .catch(() => problems.push('the page did not take the feeds from the data server'));
+      // the orbits arrive after the loading screen has gone
+      await page.waitForFunction(() => /^[\d,.\s]+tracked objects/.test(document.querySelector('#satN').textContent), null, { timeout: 120000 }).catch(() => {});
       await page.waitForTimeout(3000);   // let it draw some frames
       const info = await page.evaluate(() => { const c = document.querySelector('canvas'); return { canvas: !!c && c.width > 0, footer: document.querySelector('#snap')?.textContent || '', kp: document.querySelector('#kp')?.textContent || '', aur: document.querySelector('#aurT')?.textContent || '', sats: document.querySelector('#satN')?.textContent || '', html: document.body.innerText }; });
       if (!info.canvas) problems.push('no canvas');

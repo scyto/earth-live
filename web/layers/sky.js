@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { D2R, RE } from '../core/math.js';
 import { radec } from '../core/geo.js';
 import { DISPLAY, DPR, HOLO, LIGHT, QS, qnum, root } from '../core/stage.js';
-import { tex } from '../core/loading.js';
+import { lateTex } from '../core/loading.js';
 import { earth } from './surface.js';
+import { layerOn } from '../core/state.js';
 
 export function glowTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); const g = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, s]) => g.addColorStop(o, s)); x.fillStyle = g; x.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 export const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([[0, '#fff'], [0.05, '#fff8e8'], [0.16, 'rgba(255,205,140,.4)'], [1, 'rgba(255,150,70,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 3, 3) }));
@@ -61,7 +62,7 @@ export function buildStars(arr, lines) {
       #include <colorspace_fragment>
     }`
   }));
-  constel.frustumCulled = false;
+  constel.frustumCulled = false; constel.visible = layerOn.stars !== false;   // it may arrive after its switch was turned off
   starGroup.add(constel);
   return n;
 }
@@ -72,8 +73,8 @@ export const MW_GAIN = qnum('mw', 0.3);
 export const mwU = { ...starU, map: { value: null }, gain: { value: 0 } };
 export let milky = null, mwWant = 1;
 export const setMwWant = v => { mwWant = v; };
-new THREE.TextureLoader().load('tex/milkyway_4096.jpg', t => {
-  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping;
+lateTex('milkyway_4096.jpg', true, t => {
+  t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping;
   mwU.map.value = t;
   milky = new THREE.Mesh(new THREE.SphereGeometry(940, 96, 48), new THREE.ShaderMaterial({
     uniforms: mwU, side: THREE.BackSide, depthWrite: false, depthTest: false,
@@ -92,5 +93,5 @@ new THREE.TextureLoader().load('tex/milkyway_4096.jpg', t => {
   }));
   milky.renderOrder = -10; milky.frustumCulled = false; milky.visible = !!mwWant;
   starGroup.add(milky);
-}, undefined, () => console.warn('[earth-live] Milky Way picture tex/milkyway_4096.jpg did not load; the sky stays black behind the stars'));
+});
 export let constel = null;

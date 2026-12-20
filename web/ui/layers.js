@@ -10,7 +10,7 @@ import { aurora, curtains, evPts, events } from '../layers/aurora.js';
 import { labels } from './labels.js';
 
 export const LAYERS = [
-  ['clouds', 'Clouds (real, last 24 h)', '#ffffff', v => U.cOn.value = +v],
+  ['clouds', 'Clouds (real, last 24 h)', '#ffffff', v => U.cOn.target = +v],
   ['detail', 'Sharper land and city lights when zoomed in', '#8fd0a0', v => { if (!v) DET.target = 0; }],
   ['wind', 'Cloud motion (simulated)', '#c9b8ff', v => { U.wOn.value = +v; $('wxFlag').style.display = v ? '' : 'none'; }],
   ['sats', 'Satellites', '#9db6ff', v => satPts && (satPts.visible = v)],
