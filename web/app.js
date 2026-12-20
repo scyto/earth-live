@@ -176,7 +176,7 @@ const earthMat = new THREE.ShaderMaterial({
     ${CLOUD_GLSL}
     ${QUAKE_GLSL}
     uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; uniform vec2 qr[${MAXW}];
-    uniform sampler2D det, detN; uniform vec4 detRect; uniform float detOn; uniform vec2 detSets;
+    uniform sampler2D det, detN; uniform vec4 detRect; uniform float detOn; uniform vec2 detSets, detK;
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     vec2 sphUv(vec3 d){ return vec2(atan(d.z, -d.x)/6.2831853, 1. - acos(clamp(d.y, -1., 1.))/3.14159265); }
     // Simulated ground ripple: while a quake's waves cross its felt area, the surface map (not the clouds) is nudged
@@ -211,7 +211,8 @@ const earthMat = new THREE.ShaderMaterial({
       vec3 albedo = texture2D(day, gUv).rgb;
       // sharper land streamed in for the area on screen when zoomed in (one extra lookup; detRect = u0, v0, width, height of the patch)
       vec2 dq = vec2(fract(gUv.x - detRect.x), gUv.y - detRect.y)/detRect.zw;
-      vec3 dcol = texture2D(det, clamp(dq, 0., 1.)).rgb;
+      vec2 dt = clamp(dq, 0., 1.); dt = vec2(dt.x*detK.x, 1. - (1. - dt.y)*detK.y);   // the patch fills the top-left part of the texture
+      vec3 dcol = texture2D(det, dt).rgb;
       float dMix = 0.;
       if (detOn > 0. && dq.x > 0. && dq.x < 1. && dq.y > 0. && dq.y < 1.) { vec2 de = min(dq, 1. - dq); dMix = smoothstep(0., 0.07, min(de.x, de.y))*detOn; }
       albedo = mix(albedo, dcol, dMix*detSets.x);
@@ -233,7 +234,7 @@ const earthMat = new THREE.ShaderMaterial({
       vec3 nl = texture2D(night, gUv).rgb;
       // Sharper city lights (NASA Black Marble tiles). Those tiles show faint blue-grey ground under the lights, while the
       // base map is lights on black, so keep only what is warm and bright: lights are yellow-white, the ground is bluish.
-      vec3 dn = texture2D(detN, clamp(dq, 0., 1.)).rgb;
+      vec3 dn = texture2D(detN, dt).rgb;
       float dl = max(dn.r, dn.g);
       nl = mix(nl, dn*0.75*clamp((dl - 0.62*dn.b)/0.38, 0., 1.)*smoothstep(0.03, 0.12, dl), dMix*detSets.y);   // the brightness gate drops moonlit desert and mountains, which are warm but dim
       vec3 lights = pow(nl, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
@@ -252,10 +253,11 @@ const earthMat = new THREE.ShaderMaterial({
 // 16 NASA Blue Marble tiles (512 px each, up to about 500 m per pixel) that cover what is on screen, paints them into
 // one 2048 px texture and blends it over the base map. Nothing is fetched at the normal view or while time runs fast.
 const DET = { key: '', want: '', wantAt: 0, loading: '', gen: 0, fade: 0, target: 0, off: 0, last: 0, warned: false, cache: new Map() };
-const detMake = () => { const c = document.createElement('canvas'); c.width = c.height = 2048; const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; return { ctx: c.getContext('2d'), tex: t }; };
+const DET_W = 8, DET_H = 5;   // the patch is at most 8 by 5 tiles: wide, like the screen
+const detMake = () => { const c = document.createElement('canvas'); c.width = DET_W * 512; c.height = DET_H * 512; const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return { ctx: c.getContext('2d'), tex: t }; };   // mipmapped, so a patch sharper than the screen does not shimmer
 const detDay = detMake(), detNight = detMake();
-Object.assign(earthMat.uniforms, { det: { value: detDay.tex }, detN: { value: detNight.tex }, detRect: { value: new THREE.Vector4(0, 0, 1, 1) }, detOn: { value: 0 }, detSets: { value: new THREE.Vector2(0, 0) } });
+Object.assign(earthMat.uniforms, { det: { value: detDay.tex }, detN: { value: detNight.tex }, detRect: { value: new THREE.Vector4(0, 0, 1, 1) }, detOn: { value: 0 }, detK: { value: new THREE.Vector2(1, 1) }, detSets: { value: new THREE.Vector2(0, 0) } });
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/';
 const detUrl = (night, z, r, c) => GIBS + (night ? `VIIRS_Black_Marble/default/2016-01-01/500m/${z}/${r}/${c}.png` : `BlueMarble_NextGeneration/default/500m/${z}/${r}/${c}.jpeg`);
 // Day tiles are cacheable for three days by the browser. NASA marks the night tiles "do not cache", and they are much
@@ -286,25 +288,28 @@ function updateDetail(now) {
   if (now - DET.last < 250) return; DET.last = now;
   if (layerOn.detail === false || speed > 60 || now < DET.off || LIGHT) { DET.target = 0; return; }
   const cam = eyeCam(), p = spin.worldToLocal(_dv.copy(cam.position)), d = p.length(), half = Math.tan(cam.fov * D2R / 2);
-  if ((d - 1) * 2 * half / innerHeight / D2R > 0.06) { DET.target = 0; return; }   // the base map is still sharp enough at this distance
+  const degPx = (d - 1) * 2 * half / (innerHeight * DPR) / D2R;                      // degrees of ground per real screen pixel, straight down
   const lat = Math.asin(p.y / d) / D2R, lon = Math.atan2(-p.z, p.x) / D2R;
-  const vis = Math.min(Math.acos(1 / d), (d - 1) * half * Math.max(1, cam.aspect) * 1.15) / D2R;   // how far from the centre the ground on screen reaches
-  const z = Math.min(7, Math.floor(Math.log2(288 * 4 / (2 * vis / Math.max(0.3, Math.cos(lat * D2R))))));
-  if (z < 4) { DET.target = 0; return; }   // level 3 is barely sharper than the base map, and its averaged night lights lose the small towns
+  const hor = Math.acos(1 / d), vV = Math.min(hor, (d - 1) * half), vH = Math.min(hor, (d - 1) * half * cam.aspect);   // how far up and sideways the ground on screen reaches
+  const needLat = 2 * vV / D2R, needLon = 2 * vH / D2R / Math.max(0.3, Math.cos(lat * D2R));
+  // Take the sharpest level the screen can show (allowing a little extra) for which a patch of at most 8 by 5 tiles covers the view.
+  let z = Math.min(7, Math.floor(Math.log2(0.5625 * 1.7 / degPx))), nc = 0, nr = 0, span = 0;
+  for (; z >= 4; z--) { span = 288 / 2 ** z; nc = Math.max(2, Math.ceil(needLon / span + 0.5)); nr = Math.max(2, Math.ceil(needLat / span + 0.5)); if (nc <= DET_W && nr <= DET_H) break; }
+  if (z < 4) { DET.target = 0; return; }   // levels 0 to 3 are no sharper than the base map
   const mu = p.normalize().transformDirection(spin.matrixWorld).dot(U.sun.value);   // > 0: the centre of the view is in daylight
   const day = mu > -0.25, night = mu < 0.25;                                          // fetch only the map that can be seen; both near the day/night line
-  const span = 288 / 2 ** z, cols = 360 / span, rows = 180 / span;
-  const c0 = ((Math.round((lon + 180) / span) - 2) % cols + cols) % cols, r0 = Math.min(rows - 4, Math.max(0, Math.round((90 - lat) / span) - 2));
-  const key = z + '/' + r0 + '/' + c0 + (day ? 'd' : '') + (night ? 'n' : '');
+  const cols = 360 / span, rows = 180 / span;
+  const c0 = ((Math.round((lon + 180) / span - nc / 2) % cols) + cols) % cols, r0 = Math.min(rows - nr, Math.max(0, Math.round((90 - lat) / span - nr / 2)));
+  const key = z + '/' + nc + 'x' + nr + '/' + r0 + '/' + c0 + (day ? 'd' : '') + (night ? 'n' : '');
   if (key === DET.key) { DET.target = 1; return; }
   if (key !== DET.want) { DET.want = key; DET.wantAt = now; return; }   // wait until the view has settled on this patch
   if (now - DET.wantAt < 350 || DET.loading === key) return;
   const gen = ++DET.gen; DET.loading = key;
-  const set = nightSet => { const jobs = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) jobs.push(detTile(detUrl(nightSet, z, r0 + j, (c0 + i) % cols), nightSet)); return Promise.all(jobs); };
+  const set = nightSet => { const jobs = []; for (let j = 0; j < nr; j++) for (let i = 0; i < nc; i++) jobs.push(detTile(detUrl(nightSet, z, r0 + j, (c0 + i) % cols), nightSet)); return Promise.all(jobs); };
   Promise.all([day ? set(false) : null, night ? set(true) : null]).then(([D, N]) => {
     if (gen !== DET.gen) return;   // the view moved on while these loaded
-    for (const [ims, t] of [[D, detDay], [N, detNight]]) if (ims) { ims.forEach((im, k) => t.ctx.drawImage(im, (k % 4) * 512, (k >> 2) * 512, 512, 512)); t.tex.needsUpdate = true; }
-    earthMat.uniforms.detRect.value.set(c0 * span / 360, 1 - (r0 + 4) * span / 180, 4 * span / 360, 4 * span / 180);
+    for (const [ims, t] of [[D, detDay], [N, detNight]]) if (ims) { ims.forEach((im, k) => t.ctx.drawImage(im, (k % nc) * 512, Math.floor(k / nc) * 512, 512, 512)); t.tex.needsUpdate = true; }
+    earthMat.uniforms.detRect.value.set(c0 * span / 360, 1 - (r0 + nr) * span / 180, nc * span / 360, nr * span / 180); earthMat.uniforms.detK.value.set(nc / DET_W, nr / DET_H);
     earthMat.uniforms.detSets.value.set(D ? 1 : 0, N ? 1 : 0);
     DET.key = key; DET.target = 1;
   }).catch(err => {
@@ -1195,7 +1200,7 @@ function stampLive() {
   if (live.server && !(live.server.direct && !Object.values(f0).some(x => x.at))) {
     const f = live.server.feeds || {}, bad = Object.keys(f).filter(k => f[k].ok === false);
     const why = k => f[k].http ? 'HTTP ' + f[k].http : (f[k].kind || 'error');
-    $('snap').textContent = `Live data, last update ${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.map(k => `${k} [${why(k)}]`).join(', ')})` : '');
+    $('snap').textContent = `Live data ${live.server.direct ? 'fetched by this page' : 'from the local server'}, last update ${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.map(k => `${k} [${why(k)}]`).join(', ')})` : '');
     $('snap').title = bad.map(k => `${k}: ${f[k].error} · tried ${f[k].tried}, ${f[k].fails} in a row · showing data from ${f[k].at || 'the shipped snapshot'}`).join('\n');
     const key = bad.map(k => k + f[k].tried).join();
     if (key !== badKey) { badKey = key; bad.forEach(k => console.warn(`[earth-live] feed "${k}" not reachable: ${f[k].error} (tried ${f[k].tried}, ${f[k].fails} in a row). Details: ${live.server.direct ? 'window.earthFeeds in this console' : '/api/status'}`)); }
