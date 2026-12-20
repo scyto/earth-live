@@ -27,6 +27,14 @@ srv.listen(0, '127.0.0.1', async () => {
   await step('tour on, a few seconds, tour off', async () => { await click('#tourB'); await page.waitForTimeout(5000); await click('#tourB'); });
   await step('click an earthquake in the list', async () => { if (await page.$('#qList .q')) { await click('#qList .q'); await page.waitForTimeout(1500); } });
   await step('look up a city from the built-in list', async () => { await page.fill('#city', 'Tokyo'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500); });
+  await step('clouds: moved once into a texture from afar, traced per pixel up close', async () => {
+    await click('[data-s="1"]'); await click('#tourB'); await click('#tourB');   // live, and a tour stop leaves the camera where a known view starts
+    const baked = () => page.evaluate(() => window.earthDrawn().cloudsBaked);
+    for (let i = 0; i < 12; i++) { await page.mouse.move(640, 400); await page.mouse.wheel(0, 900); await page.waitForTimeout(250); }    // all the way out
+    await page.waitForFunction(() => window.earthDrawn().cloudsBaked === true, null, { timeout: 60000 }).catch(() => { throw new Error('zoomed out, the clouds were not read from the baked texture'); });
+    for (let i = 0; i < 40 && await baked(); i++) { await page.mouse.move(640, 400); await page.mouse.wheel(0, -900); await page.waitForTimeout(400); }   // all the way in
+    if (await baked()) throw new Error('zoomed all the way in, the clouds were still read from the baked texture');
+  });
   await step('resize the window', async () => { await page.setViewportSize({ width: 900, height: 1200 }); await page.waitForTimeout(500); });
   // Kiosk mode in a page of its own: nobody touches it, so the tour starts, the controls hide, and a newer published version reloads it.
   await page.close();   // one page at a time: two globes drawn without a graphics card starve each other
@@ -37,7 +45,11 @@ srv.listen(0, '127.0.0.1', async () => {
   await step('kiosk: tour starts by itself and the controls hide', async () => {
     await kiosk.goto('http://127.0.0.1:' + srv.address().port + '/?kiosk&check=5', { waitUntil: 'commit', timeout: 120000 });
     await kiosk.waitForSelector('#load.done', { state: 'attached', timeout: 120000 });
-    await kiosk.waitForFunction(() => document.querySelector('#tour').style.display === 'block' && document.body.classList.contains('kiosk-idle') && getComputedStyle(document.querySelector('#bot')).opacity === '0', null, { timeout: 60000 });
+    // (the browser may send the new page a pointer-move of its own here; the page must not take that for someone touching it)
+    await kiosk.waitForFunction(() => document.querySelector('#tour').style.display === 'block' && document.body.classList.contains('kiosk-idle') && getComputedStyle(document.querySelector('#bot')).opacity === '0', null, { timeout: 60000 })
+      .catch(async () => { throw new Error('after 60 s: ' + await kiosk.evaluate(() => JSON.stringify({ tour: document.querySelector('#tour').style.display, body: document.body.className, controls: getComputedStyle(document.querySelector('#bot')).opacity }))); });
+    await kiosk.mouse.move(700, 450); await kiosk.mouse.move(720, 460, { steps: 4 });   // a real move is many events: the first only records where the pointer is, the rest bring the controls back
+    await kiosk.waitForFunction(() => !document.body.classList.contains('kiosk-idle'), null, { timeout: 30000 }).catch(() => { throw new Error('moving the pointer did not bring the controls back'); });
   });
   await step('kiosk: reloads when newer data is published', async () => {
     const before = loads; stamp = '2026-01-01T03:00Z';

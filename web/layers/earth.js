@@ -11,7 +11,7 @@ export const texReady = new Promise(r => { mgr.onLoad = r; });
 export const WMAX = 6;   // hours: the furthest the clouds are moved from where the photo shows them
 export const CLOUD_GLSL = `
   const float WMAX = ${WMAX}.;
-  uniform float wT, wOn, hasWind; uniform sampler2D wind;
+  uniform float wT, wOn, hasWind, baked; uniform sampler2D wind;
   vec2 flowAt(vec2 uv){
     float lat = (uv.y - 0.5)*3.14159;
     if (hasWind > 0.5) {                                                // real GFS winds, m/s
@@ -25,7 +25,7 @@ export const CLOUD_GLSL = `
     return vec2(dLon/360., 0.) + eddy*vec2(1./360., 1./180.);           // uv per hour
   }
   float cloudAt(sampler2D t, vec2 uv){
-    if (wOn < 0.5) return texture2D(t, uv).r;
+    if (wOn < 0.5 || baked > 0.5) return texture2D(t, uv).r;   // baked: t already holds the moved clouds (see cloudbake.js)
     // Trace each point back along the wind for the time elapsed since the photo, and read the photo once there.
     // One sample keeps the clouds as sharp as the photo (the old method blended two shifted copies, which blurred them).
     // The trace is capped: beyond a few hours a single wind field stops being a fair guide.
@@ -36,6 +36,8 @@ export const CLOUD_GLSL = `
   }
   float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;
 T.cloud.wrapS = THREE.RepeatWrapping;
+// What the globe and the cloud shell read their clouds from: the photo itself, or the copy of it already moved along the wind.
+export const cloudU = { value: T.cloud }, bakedU = { value: 0 };
 // recent earthquakes, shared by the wave rings and the surface ripple: xyz = epicentre direction, w = magnitude; qa = age in seconds (-1 = unused)
 export const MAXW = 24;
 // qr = (how far the waves are drawn in degrees, their drawn speed in degrees per second)
@@ -46,7 +48,7 @@ export const quakeU = { qp: { value: Array.from({ length: MAXW }, () => new THRE
 export const QUAKE_GLSL = `
   float quakeAng(vec3 n, vec3 q){ return degrees(2.*asin(min(1., length(n - q)*0.5))); }`;
 export const earthMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud } },
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: cloudU, baked: bakedU },
   vertexShader: `
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     void main(){
