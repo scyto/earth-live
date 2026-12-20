@@ -1,0 +1,33 @@
+// Clicks through the controls and fails on any script error. Covers code the plain load does not reach.
+// Run after the page's files are in place: node tests/interact.cjs   (needs playwright, like smoke.cjs)
+const { chromium } = require('playwright'); const http = require('http'); const fs = require('fs'); const path = require('path');
+const ROOT = process.env.WEB_ROOT || path.join(__dirname, '..', 'web');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain', '.css': 'text/css' };
+const srv = http.createServer((q, r) => { let u = decodeURIComponent(q.url.split('?')[0]); if (u === '/') u = '/index.html';
+  fs.readFile(path.join(ROOT, u), (e, d) => { if (e) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': TYPES[path.extname(u)] || 'application/octet-stream' }); r.end(d); }); });
+srv.listen(0, '127.0.0.1', async () => {
+  const errors = [], steps = [];
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(4000);
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());      // no outside requests: the shipped snapshot is used
+  const click = sel => page.evaluate(q => { const el = document.querySelector(q); if (!el) throw new Error('no element ' + q); el.click(); }, sel);   // straight to the handler: frames are slow without a graphics card
+  const step = async (name, fn) => { const n = errors.length; try { await fn(); } catch (e) { errors.push(name + ': ' + e.message.split('\n')[0]); } const line = (errors.length > n ? 'FAIL ' : 'ok   ') + name; steps.push(line); console.log(line); };
+  await page.goto('http://127.0.0.1:' + srv.address().port + '/');
+  await page.waitForSelector('#load.done', { state: 'attached', timeout: 120000 });
+  await page.waitForTimeout(2000);
+  await step('pointer readout over the globe', async () => { await page.mouse.move(640, 400); await page.mouse.move(650, 410); await page.waitForFunction(() => /°/.test(document.querySelector('#probe').textContent), null, { timeout: 8000 }).catch(() => {});
+    if (!/°/.test(await page.textContent('#probe'))) throw new Error('no latitude and longitude shown'); });
+  await step('drag and zoom', async () => { await page.mouse.down(); await page.mouse.move(760, 430, { steps: 6 }); await page.mouse.up(); await page.mouse.wheel(0, -600); await page.waitForTimeout(800); });
+  await step('layer switches off and on', async () => { await click('#layB'); const n = await page.$$eval('#layers button[data-l]', b => b.length); if (!n) throw new Error('no layer switches'); for (let i = 1; i <= n; i++) { await click(`#layers button[data-l]:nth-of-type(${i})`); await page.waitForTimeout(80); await click(`#layers button[data-l]:nth-of-type(${i})`); } });
+  await step('replay speeds, pause, back to live', async () => { for (const s of ['60', '900', '3600', '0', '1']) { await click(`[data-s="${s}"]`); await page.waitForTimeout(400); }
+    if (!/Live/.test(await page.textContent('#liveT'))) throw new Error('did not return to live'); });
+  await step('replay the last 24 hours', async () => { await click('#replay'); await page.waitForTimeout(800); if (/Live/.test(await page.textContent('#liveT'))) throw new Error('still live'); await click('[data-s="1"]'); });
+  await step('tour on, a few seconds, tour off', async () => { await click('#tourB'); await page.waitForTimeout(5000); await click('#tourB'); });
+  await step('click an earthquake in the list', async () => { if (await page.$('#qList .q')) { await click('#qList .q'); await page.waitForTimeout(1500); } });
+  await step('look up a city from the built-in list', async () => { await page.fill('#city', 'Tokyo'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500); });
+  await step('resize the window', async () => { await page.setViewportSize({ width: 900, height: 1200 }); await page.waitForTimeout(500); });
+  await browser.close(); srv.close();
+  if (errors.length) { console.log('\n' + errors.join('\n')); process.exit(1); }
+});

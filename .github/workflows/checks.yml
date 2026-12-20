@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: 22
       - name: Syntax check
-        run: for f in web/*.js web/core/*.js web/layers/*.js web/ui/*.js web/data/*.js; do node --check "$f" || exit 1; done
+        run: for f in web/*.js web/core/*.js web/layers/*.js web/ui/*.js web/modes/*.js web/data/*.js; do node --check "$f" || exit 1; done
       - name: Every name is defined or imported
         run: npm install --no-save eslint@9 globals && npx eslint -c tests/eslint.config.mjs web
       - name: Feed converter tests
@@ -52,6 +52,8 @@ jobs:
         run: node tests/smoke.cjs
         env:
           PYTHON: python
+      - name: Click through the controls
+        run: node tests/interact.cjs
 
   weather:
     # A trial run of the cloud and wind builder against the real sources, for pull requests that change it
