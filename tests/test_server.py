@@ -87,6 +87,10 @@ class Serving(unittest.TestCase):
         status, ctype, body = self.get('/api/status')
         self.assertEqual(set(json.loads(body)['feeds']), set(es.FEEDS))
 
+    def test_version_stub(self):
+        status, ctype, body = self.get('/version.json')   # a local copy has no stamp: an empty object, not a 404
+        self.assertEqual((status, json.loads(body)), (200, {}))
+
     def test_head_has_no_body(self):
         for path in ('/app.js', '/api/status', '/data/live.json'):
             status, _, body = self.get(path, 'HEAD')

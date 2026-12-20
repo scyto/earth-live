@@ -249,6 +249,8 @@ def make_handler(store):
             if path == '/api/status':
                 with store.lock: body = json.dumps({'now': iso(), 'feeds': store.status}, indent=1).encode()
                 return self.send_bytes(body, 'application/json')
+            if path == '/version.json' and not os.path.exists(os.path.join(store.web, 'version.json')):
+                return self.send_bytes(b'{}', 'application/json')   # only the published site carries a version stamp
             if path in LIVE:
                 p = os.path.join(store.cache, LIVE[path])
                 if os.path.exists(p):
