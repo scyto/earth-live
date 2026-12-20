@@ -234,7 +234,8 @@ const earthMat = new THREE.ShaderMaterial({
       // Sharper city lights (NASA Black Marble tiles). Those tiles show faint blue-grey ground under the lights, while the
       // base map is lights on black, so keep only what is warm and bright: lights are yellow-white, the ground is bluish.
       vec3 dn = texture2D(detN, clamp(dq, 0., 1.)).rgb;
-      nl = mix(nl, dn*0.75*clamp((max(dn.r, dn.g) - 0.62*dn.b)/0.38, 0., 1.), dMix*detSets.y);
+      float dl = max(dn.r, dn.g);
+      nl = mix(nl, dn*0.75*clamp((dl - 0.62*dn.b)/0.38, 0., 1.)*smoothstep(0.03, 0.12, dl), dMix*detSets.y);   // the brightness gate drops moonlit desert and mountains, which are warm but dim
       vec3 lights = pow(nl, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
       col += lights*(1. - dayMix)*(1. - 0.8*c);
       float rim = pow(clamp(1. - dot(Ng, V), 0., 1.), 2.4);
@@ -289,7 +290,7 @@ function updateDetail(now) {
   const lat = Math.asin(p.y / d) / D2R, lon = Math.atan2(-p.z, p.x) / D2R;
   const vis = Math.min(Math.acos(1 / d), (d - 1) * half * Math.max(1, cam.aspect) * 1.15) / D2R;   // how far from the centre the ground on screen reaches
   const z = Math.min(7, Math.floor(Math.log2(288 * 4 / (2 * vis / Math.max(0.3, Math.cos(lat * D2R))))));
-  if (z < 3) { DET.target = 0; return; }
+  if (z < 4) { DET.target = 0; return; }   // level 3 is barely sharper than the base map, and its averaged night lights lose the small towns
   const mu = p.normalize().transformDirection(spin.matrixWorld).dot(U.sun.value);   // > 0: the centre of the view is in daylight
   const day = mu > -0.25, night = mu < 0.25;                                          // fetch only the map that can be seen; both near the day/night line
   const span = 288 / 2 ** z, cols = 360 / span, rows = 180 / span;
