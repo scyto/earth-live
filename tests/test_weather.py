@@ -27,7 +27,8 @@ class Weather(unittest.TestCase):
         old = base.copy(); old[:, :64] = 0.95                      # yesterday: cloud on the left half
         new = base.copy(); new[:, 96:] = 0                         # today: clear, with a gap on the right
         prev = np.full((64, 128), 1.0, np.float32)
-        c, covered = bw.merge_days([old, new], base, prev)
+        c, covered, shares = bw.merge_days([old, new], base, prev)
+        self.assertAlmostEqual(shares[0], 0.25, delta=0.06); self.assertAlmostEqual(shares[1], 0.75, delta=0.06)   # yesterday fills today's gap
         self.assertLess(c[32, 16], 0.05)                           # today saw clear sky where yesterday had cloud
         self.assertGreater(covered, 0.9)
 

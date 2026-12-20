@@ -44,14 +44,17 @@ def cloud_cover(img, base):
 
 
 def merge_days(days, base, previous):
-    """days: oldest first. Each newer day covers the older ones where it has data; the previous picture fills the rest."""
+    """days: oldest first. Each newer day covers the older ones where it has data; the previous picture fills the rest.
+    Returns the picture, the share of the globe seen at all, and the share of the picture that came from each day."""
     c = previous * 0.85
     covered = np.zeros_like(previous)
+    shares = []
     for img in days:
         d, seen = cloud_cover(img, base)
         c = d * seen + c * (1 - seen)
         covered = np.maximum(covered, seen)
-    return np.clip(c, 0, 1), float(covered.mean())
+        shares = [s * (1 - seen) for s in shares] + [seen]
+    return np.clip(c, 0, 1), float(covered.mean()), [float(s.mean()) for s in shares]
 
 
 def build_clouds(web, now):
@@ -70,11 +73,18 @@ def build_clouds(web, now):
             print(f'clouds: {day} came back empty'); continue
         days.append(img); used.append(day)
     if not days: raise RuntimeError('no VIIRS picture could be fetched')
-    c, covered = merge_days(days, base, previous)
+    c, covered, shares = merge_days(days, base, previous)
     if covered < 0.5: raise RuntimeError(f'only {covered:.0%} of the globe was covered; keeping the previous picture')
     Image.fromarray((c * 255).astype(np.uint8)).save(out, quality=80)
     print(f'clouds: built from {", ".join(used)}; {covered:.0%} of the globe seen in those days')
-    return {'clouds_time': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'clouds_days': used, 'clouds_covered': round(covered, 3)}
+    # When the photos were taken, not when this ran. The satellite crosses every place at about 13:25 local time, so one
+    # day's passes run from about 01:30 UTC that day to 01:30 the next, centred near 13:30 UTC. The picture's time is the
+    # average of those centres, weighted by how much of the picture each day supplied; it can never be later than now.
+    centre = lambda day: dt.datetime.strptime(day, '%Y-%m-%d') + dt.timedelta(hours=13.5)
+    total = sum(shares) or 1
+    taken = min(now, dt.datetime.fromtimestamp(sum(centre(d).replace(tzinfo=dt.timezone.utc).timestamp() * s for d, s in zip(used, shares)) / total, dt.timezone.utc).replace(tzinfo=None))
+    print('clouds: share of the picture per day: ' + ', '.join(f'{d} {s:.0%}' for d, s in zip(used, shares)) + f'; photo time taken as {taken:%Y-%m-%d %H:%M} UTC')
+    return {'clouds_time': taken.strftime('%Y-%m-%dT%H:%M:%SZ'), 'clouds_days': used, 'clouds_covered': round(covered, 3)}
 
 
 def encode_wind(u, v):
