@@ -28,6 +28,20 @@ take on the same idea. It shares no code, assets or branding with the original.
 
 ## Run it
 
+There are two ways to run it. Both show the same live data.
+
+| | Local data server | Static site |
+|---|---|---|
+| Start | `python3 server/earth_server.py` | serve the `web/` folder from any static host |
+| Who fetches the feeds | the Python server, every few minutes | the page itself, in the browser |
+| Needs | Python 3, no packages | nothing |
+| Best for | a machine that runs it all day (kiosk, Looking Glass), exact error codes | hosting it for other people (GitHub Pages, Azure Static Web Apps) |
+| Footer reads | "Live data from the local server, ..." | "Live data fetched by this page, ..." |
+
+To check which one you are on, look at the footer, or open `/api/status`: only the local data server answers it.
+
+### With the local data server
+
 ```
 python3 server/earth_server.py
 ```
@@ -40,11 +54,13 @@ When a source cannot be reached, the server prints what went wrong, with the HTT
 
 The cloud photos and wind field are not refreshed yet (see the roadmap).
 
-### Without the server (any static host)
+### As a static site (no server)
 
 The server is optional. `web/` is a self-contained static site: serve it from any static host (GitHub Pages, Azure Static Web Apps, `python3 -m http.server`) and the page fetches the same feeds itself, on the same timers, straight from the sources, all of which allow requests from a web page. The last good copy of each feed is kept in the browser's own storage, so a reload or a source being down still shows the newest data that browser has seen, and the data snapshot in `web/data` is the fallback before that. Fresh satellite orbits are used from the next reload. Failures are reported in the footer and the browser console, and `window.earthFeeds` in the console shows every feed. A browser does not reveal why a cross-site request failed, so for the exact error code of an unreachable source use the server.
 
 If the page is embedded somewhere that blocks outside requests, it shows the shipped snapshot and says so.
+
+## Using it
 
 Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Replay 24 h** rewinds a day and plays it back up to the present, and the speed buttons set how fast. Time never runs ahead of now, because earthquakes, weather and events cannot be predicted. **Layers** in the control bar chooses what is drawn on the globe.
 

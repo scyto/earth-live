@@ -1195,7 +1195,7 @@ function stampLive() {
   if (live.server && !(live.server.direct && !Object.values(f0).some(x => x.at))) {
     const f = live.server.feeds || {}, bad = Object.keys(f).filter(k => f[k].ok === false);
     const why = k => f[k].http ? 'HTTP ' + f[k].http : (f[k].kind || 'error');
-    $('snap').textContent = `Live data, last update ${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.map(k => `${k} [${why(k)}]`).join(', ')})` : '');
+    $('snap').textContent = `Live data ${live.server.direct ? 'fetched by this page' : 'from the local server'}, last update ${hm(snap)} UTC` + (bad.length ? ` (not reachable: ${bad.map(k => `${k} [${why(k)}]`).join(', ')})` : '');
     $('snap').title = bad.map(k => `${k}: ${f[k].error} · tried ${f[k].tried}, ${f[k].fails} in a row · showing data from ${f[k].at || 'the shipped snapshot'}`).join('\n');
     const key = bad.map(k => k + f[k].tried).join();
     if (key !== badKey) { badKey = key; bad.forEach(k => console.warn(`[earth-live] feed "${k}" not reachable: ${f[k].error} (tried ${f[k].tried}, ${f[k].fails} in a row). Details: ${live.server.direct ? 'window.earthFeeds in this console' : '/api/status'}`)); }
