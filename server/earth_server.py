@@ -6,10 +6,11 @@ Standard library only, so it runs on any Python 3.8+ with nothing to install.
 
     python3 server/earth_server.py            # then open http://localhost:8000
 
-Fresh copies are kept in server/cache/ and served in place of the snapshot files that ship in web/data.
-If a feed fails, the last good copy stays in use and /api/status says what went wrong.
+The last good copy of each feed is kept in server/cache/ exactly as it arrived and served at /feeds/<name>;
+the page converts it (one converter, in the page). If a feed fails, the last good copy stays in use and
+/api/status says what went wrong.
 """
-import argparse, json, math, os, socket, ssl, sys, threading, time, traceback, urllib.error, urllib.request
+import argparse, json, os, socket, ssl, sys, threading, time, traceback, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,55 +39,17 @@ def log(*a):
     print(time.strftime('%H:%M:%S'), *a, flush=True)
 
 
-# ---------------------------------------------------------------- turning raw feeds into the page's live.json
-def rnd(x, n=0):
-    """Round half up, exactly as the page's own converter does (JavaScript's Math.round), so server and page give the same numbers.
-    Python's round() goes to the nearest even digit: it turned magnitude 4.25 into 4.2 where the page showed 4.3."""
-    f = 10 ** n
-    v = math.floor(x * f + 0.5) / f
-    return int(v) if n == 0 else v
-
-
-def conv_quakes(q):
-    out = []
-    for f in q['features']:
-        p = f['properties']; lon, lat, dep = f['geometry']['coordinates']
-        if p['mag'] is None: continue
-        out.append([rnd(lon, 3), rnd(lat, 3), rnd(dep or 0, 1), rnd(p['mag'], 1), p['time'], p['place'] or '', p.get('alert') or '', p.get('tsunami') or 0, f.get('id'), 1 if ',shakemap,' in (p.get('types') or '') else 0])
-    out.sort(key=lambda x: -x[4])
-    return out, q.get('metadata', {}).get('generated')
-
-
-def conv_aurora(a):
-    grid = [0] * (360 * 181)
-    for lon, lat, v in a['coordinates']:
-        if 0 <= lon < 360 and -90 <= lat <= 90: grid[(lat + 90) * 360 + lon] = v
-    return {'obs': a['Observation Time'], 'fc': a['Forecast Time'], 'grid': grid}
-
-
-def conv_kp(kp):
-    if kp and isinstance(kp[0], list):                     # older shape: a header row, then rows of strings
-        head = kp[0]; ti, ki = head.index('time_tag'), head.index('Kp')
-        rows = [[r[ti], float(r[ki])] for r in kp[1:]]
-    else:
-        rows = [[k['time_tag'], float(k['Kp'])] for k in kp]
-    return rows[-16:]
-
-
-def conv_wind(w):
-    w = w[0] if isinstance(w, list) else w
-    speed = w.get('proton_speed', w.get('WindSpeed'))
-    return {'proton_speed': rnd(float(speed)), 'time_tag': w.get('time_tag', w.get('TimeStamp', ''))}
-
-
-def conv_events(g):
-    ev = []
-    for f in g['features']:
-        p = f['properties']; geo = f['geometry']
-        if geo['type'] != 'Point' or p['eventtype'] == 'EQ': continue
-        lon, lat = geo['coordinates'][:2]
-        ev.append([p['eventtype'], p.get('name', ''), p.get('alertlevel', ''), rnd(lon, 3), rnd(lat, 3), p.get('fromdate', ''), p.get('todate', '')])
-    return ev
+# ---------------------------------------------------------------- checking a reply is the feed it should be
+# The server does not convert feeds. It fetches, keeps the last good copy of each one exactly as it arrived, and reports
+# what happened. The page has the one converter (web/app.js, FEEDS), so server and page can never disagree on a number.
+# These checks only make sure a reply is the feed it should be before it replaces the last good copy.
+SHAPE = {
+    'quakes': lambda d: isinstance(d['features'], list),
+    'aurora': lambda d: isinstance(d['coordinates'], list) and d['Forecast Time'],
+    'kp':     lambda d: isinstance(d, list) and len(d) > 0,
+    'wind':   lambda d: len(d) > 0,
+    'gdacs':  lambda d: isinstance(d['features'], list),
+}
 
 
 def check_tle(text):
@@ -97,57 +60,32 @@ def check_tle(text):
 
 
 class Store:
-    """Raw feeds on disk, the merged live.json, and what happened on each fetch."""
+    """The last good copy of every feed on disk, exactly as it arrived, and what happened on each fetch."""
 
     def __init__(self, web, cache):
         self.web, self.cache = web, cache
         os.makedirs(cache, exist_ok=True)
         self.lock = threading.Lock()
         self.status = {n: {'ok': None, 'at': None, 'error': None, 'every_s': FEEDS[n][1]} for n in FEEDS}
-        with open(os.path.join(web, 'data', 'live.json'), encoding='utf-8') as f: self.base = json.load(f)   # the snapshot that ships with the app
-        self.parts = {}
         for n in FEEDS:                                    # pick up what an earlier run left in the cache
             p = self.raw_path(n)
             if os.path.exists(p):
                 try:
-                    self.absorb(n, open(p, 'rb').read(), os.path.getmtime(p))
+                    with open(p, 'rb') as f: self.absorb(n, f.read(), os.path.getmtime(p))
                 except Exception as e:
                     log('cache', n, 'unusable:', e)
-        self.write_live()
 
     def raw_path(self, n):
         return os.path.join(self.cache, 'active.txt' if n == 'tle' else n + '.json')
 
     def absorb(self, n, body, at):
-        """Validate a feed body and keep its converted form. Raises if the body is not what the page needs."""
+        """Check that a body is the feed it should be, and note when it arrived. Raises if it is not."""
         if n == 'tle':
-            count = check_tle(body.decode('utf-8', 'replace'))
-            part = {'count': count}
-        else:
-            d = json.loads(body)
-            if n == 'quakes':
-                qs, gen = conv_quakes(d); part = {'quakes': qs, 'quakesFetched': gen}
-            elif n == 'aurora': part = {'aurora': conv_aurora(d)}
-            elif n == 'kp': part = {'kp': conv_kp(d)}
-            elif n == 'wind': part = {'wind': conv_wind(d)}
-            elif n == 'gdacs': part = {'events': conv_events(d)}
+            check_tle(body.decode('utf-8', 'replace'))
+        elif not SHAPE[n](json.loads(body)):
+            raise ValueError('reply does not look like the %s feed' % n)
         with self.lock:
-            self.parts[n] = part
             self.status[n].update(ok=True, at=iso(at), error=None)
-
-    def write_live(self):
-        with self.lock:
-            out = dict(self.base)
-            # when the cloud photo and wind field were taken: the page moves clouds by the time since then
-            out.setdefault('clouds_time', self.base.get('fetched'))
-            for n, part in self.parts.items():
-                if n != 'tle': out.update(part)
-            times = [s['at'] for s in self.status.values() if s['at']]
-            if times: out['fetched'] = max(times)
-            out['server'] = {'feeds': {n: {k: s.get(k) for k in ('at', 'ok', 'kind', 'http', 'error', 'tried', 'fails')} for n, s in self.status.items()}}
-            tmp = os.path.join(self.cache, 'live.json.tmp')
-            with open(tmp, 'w', encoding='utf-8') as f: json.dump(out, f, separators=(',', ':'))
-            os.replace(tmp, os.path.join(self.cache, 'live.json'))
 
     def fetch(self, n):
         url = FEEDS[n][0]
@@ -162,7 +100,6 @@ class Store:
             with open(tmp, 'wb') as f: f.write(body)
             os.replace(tmp, self.raw_path(n))
             with self.lock: self.status[n].update(http=code, fails=0, kind=None, tried=None, ms=int((time.time() - t0) * 1000), url=url)
-            self.write_live()
             log('ok  ', n, 'HTTP', code, len(body), 'bytes', '%d ms' % ((time.time() - t0) * 1000))
         except Exception as e:
             kind, code, detail = explain(e, stage, code, body)
@@ -171,7 +108,6 @@ class Store:
                 st.update(ok=False, kind=kind, http=code, error=detail, tried=iso(), url=url,
                           fails=st.get('fails', 0) + 1, ms=int((time.time() - t0) * 1000))
                 fails, last = st['fails'], st['at']
-            self.write_live()
             log('FAIL', n, '[%s]' % kind, 'HTTP %s' % code if code else 'no HTTP response', '-', detail)
             log('    ', n, 'url:', url)
             log('    ', n, 'failed %d time(s) in a row; %s' % (fails, 'still showing data from ' + last if last else 'no earlier copy, showing the shipped snapshot'))
@@ -216,7 +152,7 @@ def refresher(store, once=False):
 
 
 def make_handler(store):
-    LIVE = {'/data/live.json': 'live.json', '/data/active.txt': 'active.txt'}
+    RAW = {'/feeds/' + n: n for n in FEEDS}; RAW['/data/active.txt'] = 'tle'   # the page's own path for orbits gets the fresh copy too
 
     class Handler(SimpleHTTPRequestHandler):
         # Fixed types for the page's own files. Left to the system, Windows can serve .js as text/plain
@@ -237,9 +173,10 @@ def make_handler(store):
             self.send_header('Cache-Control', 'no-cache')
             super().end_headers()
 
-        def send_bytes(self, body, ctype):
+        def send_bytes(self, body, ctype, extra=None):
             self.send_response(200)
             self.send_header('Content-Type', ctype)
+            for k, v in (extra or {}).items(): self.send_header(k, v)
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             if self.command != 'HEAD': self.wfile.write(body)
@@ -249,13 +186,20 @@ def make_handler(store):
             if path == '/api/status':
                 with store.lock: body = json.dumps({'now': iso(), 'feeds': store.status}, indent=1).encode()
                 return self.send_bytes(body, 'application/json')
-            if path == '/version.json' and not os.path.exists(os.path.join(store.web, 'version.json')):
-                return self.send_bytes(b'{}', 'application/json')   # only the published site carries a version stamp
-            if path in LIVE:
-                p = os.path.join(store.cache, LIVE[path])
-                if os.path.exists(p):
+            if path == '/version.json':   # tells the page a data server is here; only the published site carries a version stamp
+                v = {}
+                try:
+                    with open(os.path.join(store.web, 'version.json'), encoding='utf-8') as f: v = json.load(f)
+                except (OSError, ValueError): pass
+                v['server'] = 1
+                return self.send_bytes(json.dumps(v).encode(), 'application/json')
+            if path in RAW:                                   # a feed exactly as it arrived; the page converts it
+                n = RAW[path]; p = store.raw_path(n)
+                with store.lock: st = dict(store.status[n])
+                if st['at'] and os.path.exists(p):
                     with open(p, 'rb') as f: body = f.read()
-                    return self.send_bytes(body, 'application/json' if p.endswith('.json') else 'text/plain; charset=utf-8')
+                    return self.send_bytes(body, 'application/json' if FEEDS[n][2] else 'text/plain; charset=utf-8', {'X-Feed-Fetched': st['at']})
+                if path.startswith('/feeds/'): return self.send_error(404, 'no copy of this feed yet')
             return super().do_HEAD() if self.command == 'HEAD' else super().do_GET()   # HEAD gets headers only
 
         do_HEAD = do_GET
