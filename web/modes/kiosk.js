@@ -14,7 +14,13 @@ export const kioskIdle = () => performance.now() - Math.max(lastSeen, lastTouch)
 
 if (KIOSK) {
   document.body.classList.add('kiosk', 'kiosk-idle');
-  ['pointermove', 'pointerdown', 'keydown', 'wheel'].forEach(ev => addEventListener(ev, () => { lastSeen = performance.now(); document.body.classList.remove('kiosk-idle'); }, { passive: true }));
+  // A browser sends a pointer-move of its own when a page loads under a resting pointer. That is not a person, so a move
+  // counts only when the pointer is somewhere other than where it was last seen; the first one just records the place.
+  let px = null, py = null;
+  ['pointermove', 'pointerdown', 'keydown', 'wheel'].forEach(ev => addEventListener(ev, e => {
+    if (ev === 'pointermove') { const still = px === null || (e.clientX === px && e.clientY === py); px = e.clientX; py = e.clientY; if (still) return; }
+    lastSeen = performance.now(); document.body.classList.remove('kiosk-idle');
+  }, { passive: true }));
   setInterval(() => {
     const quiet = performance.now() - Math.max(lastSeen, lastTouch);
     document.body.classList.toggle('kiosk-idle', quiet > HIDE_AFTER);
