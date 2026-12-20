@@ -8,7 +8,7 @@ import { astro } from './core/astro.js';
 import './data/places.js';
 import { renderer, DPR, scene, camera, HOLO, QS, DISPLAY, LIGHT, root, vcam, HOLO_DIST, controls, composer, spin, U, mirror, mirrorCam, holoAim } from './core/stage.js';
 import { prog, getFile, tex } from './core/loading.js';
-import { live, setLive } from './core/state.js';
+import { live, setLive, layerOn } from './core/state.js';
 import { sim, speed, A, setSim, setAstro } from './core/clock.js';
 // The order of these imports is the order things are created in, and layers that share the globe's centre are drawn in that order.
 import { T, texReady, WMAX, MAXW, quakeU } from './layers/earth.js';
@@ -283,6 +283,7 @@ renderer.setAnimationLoop(() => {
       const a = act[i];
       if (a) { const v = _qv.copy(a[0].v).normalize(); quakeU.qp.value[i].set(v.x, v.y, v.z, a[0].mag); quakeU.qa.value[i] = a[1]; quakeU.qr.value[i].set(a[2], a[3]); } else quakeU.qa.value[i] = -1;
     }
+    waves.visible = act.length > 0 && layerOn.quakes !== false;   // nothing travelling: skip the shell instead of drawing it empty over every pixel of the globe
   }
   if (tourOn && !flight) {
     if (follow) { const p = follow.dir(); if (p) vcam.position.lerp(toInertial(p).normalize().multiplyScalar(follow.dist || 1.9), 0.04); vcam.lookAt(0, 0, 0); }

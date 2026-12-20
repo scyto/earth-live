@@ -5,7 +5,7 @@ import { layerOn } from '../core/state.js';
 import { DET, clouds } from '../layers/surface.js';
 import { constel, milky, setMwWant } from '../layers/sky.js';
 import { issRing, satPts } from '../layers/satellites.js';
-import { quakePts, quakes, shakeGroup, waves } from '../layers/quakes.js';
+import { quakePts, quakes, shakeGroup } from '../layers/quakes.js';
 import { aurora, curtains, evPts, events } from '../layers/aurora.js';
 import { labels } from './labels.js';
 
@@ -15,7 +15,7 @@ export const LAYERS = [
   ['wind', 'Cloud motion (simulated)', '#c9b8ff', v => { U.wOn.value = +v; $('wxFlag').style.display = v ? '' : 'none'; }],
   ['sats', 'Satellites', '#9db6ff', v => satPts && (satPts.visible = v)],
   ['iss', 'Space station', '#ffd479', v => issRing.visible = v],
-  ['quakes', 'Earthquakes', '#ff6a4d', v => { quakePts && (quakePts.visible = v); waves.visible = v; shakeGroup.visible = v; }],
+  ['quakes', 'Earthquakes', '#ff6a4d', v => { quakePts && (quakePts.visible = v); shakeGroup.visible = v; }],
   ['aurora', 'Aurora', '#5dffa8', v => { aurora && (aurora.visible = v); curtains && (curtains.visible = v); }],
   ['events', 'Natural events', '#ffb38a', v => evPts && (evPts.visible = v)],
   ['stars', 'Star patterns', '#5d7fa8', v => constel && (constel.visible = v)],

@@ -30,6 +30,7 @@ export const waves = new THREE.Mesh(new THREE.SphereGeometry(1.002, 160, 80), ne
       gl_FragColor = vec4(col, 1.);
     }`
 }));
+waves.visible = false;   // a see-through shell over the whole globe: the frame loop shows it only while some earthquake's waves are travelling
 spin.add(waves);
 
 // Real shaking maps: for a recent quake that has a USGS ShakeMap, load its intensity contours (the lines of equal shaking,
