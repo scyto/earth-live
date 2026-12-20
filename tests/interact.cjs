@@ -29,12 +29,13 @@ srv.listen(0, '127.0.0.1', async () => {
   await step('look up a city from the built-in list', async () => { await page.fill('#city', 'Tokyo'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500); });
   await step('resize the window', async () => { await page.setViewportSize({ width: 900, height: 1200 }); await page.waitForTimeout(500); });
   // Kiosk mode in a page of its own: nobody touches it, so the tour starts, the controls hide, and a newer published version reloads it.
+  await page.close();   // one page at a time: two globes drawn without a graphics card starve each other
   const kiosk = await browser.newPage({ viewport: { width: 1280, height: 800 } }); let stamp = '2026-01-01T00:00Z', loads = 0;
   kiosk.on('pageerror', e => errors.push('kiosk: ' + e.message)); kiosk.on('load', () => loads++);
   await kiosk.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
   await kiosk.route(u => u.pathname === '/version.json', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ sha: 'abcdef1234', date: stamp }) }));
   await step('kiosk: tour starts by itself and the controls hide', async () => {
-    await kiosk.goto('http://127.0.0.1:' + srv.address().port + '/?kiosk&check=5');
+    await kiosk.goto('http://127.0.0.1:' + srv.address().port + '/?kiosk&check=5', { waitUntil: 'commit', timeout: 120000 });
     await kiosk.waitForSelector('#load.done', { state: 'attached', timeout: 120000 });
     await kiosk.waitForFunction(() => document.querySelector('#tour').style.display === 'block' && document.body.classList.contains('kiosk-idle') && getComputedStyle(document.querySelector('#bot')).opacity === '0', null, { timeout: 60000 });
   });
