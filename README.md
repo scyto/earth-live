@@ -42,11 +42,25 @@ To check which one you are on, look at the footer, or open `/api/status`: only t
 
 ### With the local data server
 
-```
-python3 server/earth_server.py
-```
+1. Install [Python](https://www.python.org/downloads/) 3.8 or newer if you do not have it. Nothing else needs installing or building.
+2. Get the code: `git clone https://github.com/scyto/earth-live` (or download the ZIP from GitHub and unpack it), then `cd earth-live`.
+3. Start the server:
 
-Then open http://localhost:8000 in Chrome, Edge or Firefox.
+   | System | Command |
+   |---|---|
+   | macOS, Linux | `python3 server/earth_server.py` |
+   | Windows | `py server\earth_server.py` (or `python server\earth_server.py`) |
+
+4. Open http://localhost:8000 in Chrome, Edge or Firefox. Leave the terminal window open; Ctrl+C stops the server.
+
+If something goes wrong:
+
+- **A blank or black page when opening `index.html` by double-click.** Browsers do not run the page from a `file://` address. Use the server above, or the hosted copy at <https://scyto.github.io/earth-live/>.
+- **"Cannot listen on 127.0.0.1:8000".** Another program is using the port. Add `--port 8080` and open http://localhost:8080.
+- **`python3` is not found on Windows**, or it opens the Microsoft Store: use `py` or `python`.
+- **Every feed fails with `tls`** on a Mac with Python from python.org: run "Install Certificates.command" from the Python folder in Applications once.
+- **Feeds fail with `network` or `dns`** behind a company proxy or firewall: the page still shows the shipped snapshot, and the terminal names each address it could not reach.
+- A message that is not listed here did not come from this project (it has no "app" to configure, sign in to or build). Please open an issue with the exact text, your system and browser, and what the terminal printed.
 
 The server needs only Python 3 (no packages). It serves the page and keeps the data current in the background: earthquakes every minute, solar wind every 2 minutes, the aurora oval every 5, the Kp index every 10, storms and other events every 15, and satellite orbits every 4 hours. The page picks up new data by itself within a minute (new orbits on the next reload), and the footer shows the time of the last update and names any feed that could not be reached. If a feed is down, the last good copy is kept. `http://localhost:8000/api/status` lists every feed, and `python3 server/earth_server.py --once` fetches everything once and prints the result.
 
@@ -56,7 +70,7 @@ The cloud photos and wind field are not refreshed yet (see the roadmap).
 
 ### As a static site (no server)
 
-The server is optional. `web/` is a self-contained static site: serve it from any static host (GitHub Pages, Azure Static Web Apps, `python3 -m http.server`) and the page fetches the same feeds itself, on the same timers, straight from the sources, all of which allow requests from a web page. The last good copy of each feed is kept in the browser's own storage, so a reload or a source being down still shows the newest data that browser has seen, and the data snapshot in `web/data` is the fallback before that. Fresh satellite orbits are used from the next reload. Failures are reported in the footer and the browser console, and `window.earthFeeds` in the console shows every feed. A browser does not reveal why a cross-site request failed, so for the exact error code of an unreachable source use the server.
+The server is optional. `web/` is a self-contained static site: serve it from any static host (GitHub Pages, Azure Static Web Apps, or `python3 -m http.server` run inside `web/`) and the page fetches the same feeds itself, on the same timers, straight from the sources, all of which allow requests from a web page. The last good copy of each feed is kept in the browser's own storage, so a reload or a source being down still shows the newest data that browser has seen, and the data snapshot in `web/data` is the fallback before that. Fresh satellite orbits are used from the next reload. Failures are reported in the footer and the browser console, and `window.earthFeeds` in the console shows every feed. A browser does not reveal why a cross-site request failed, so for the exact error code of an unreachable source use the server.
 
 This repository publishes itself that way: every change to `web/` on `main` is deployed to GitHub Pages by `.github/workflows/pages.yml`, at <https://scyto.github.io/earth-live/>. In a fork, switch it on once under Settings, Pages, Source: "GitHub Actions".
 

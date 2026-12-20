@@ -96,7 +96,7 @@ class Store:
         os.makedirs(cache, exist_ok=True)
         self.lock = threading.Lock()
         self.status = {n: {'ok': None, 'at': None, 'error': None, 'every_s': FEEDS[n][1]} for n in FEEDS}
-        with open(os.path.join(web, 'data', 'live.json')) as f: self.base = json.load(f)   # the snapshot that ships with the app
+        with open(os.path.join(web, 'data', 'live.json'), encoding='utf-8') as f: self.base = json.load(f)   # the snapshot that ships with the app
         self.parts = {}
         for n in FEEDS:                                    # pick up what an earlier run left in the cache
             p = self.raw_path(n)
@@ -138,7 +138,7 @@ class Store:
             if times: out['fetched'] = max(times)
             out['server'] = {'feeds': {n: {k: s.get(k) for k in ('at', 'ok', 'kind', 'http', 'error', 'tried', 'fails')} for n, s in self.status.items()}}
             tmp = os.path.join(self.cache, 'live.json.tmp')
-            with open(tmp, 'w') as f: json.dump(out, f, separators=(',', ':'))
+            with open(tmp, 'w', encoding='utf-8') as f: json.dump(out, f, separators=(',', ':'))
             os.replace(tmp, os.path.join(self.cache, 'live.json'))
 
     def fetch(self, n):
@@ -211,6 +211,14 @@ def make_handler(store):
     LIVE = {'/data/live.json': 'live.json', '/data/active.txt': 'active.txt'}
 
     class Handler(SimpleHTTPRequestHandler):
+        # Fixed types for the page's own files. Left to the system, Windows can serve .js as text/plain
+        # (it reads the registry), and browsers then refuse to run the page's scripts.
+        extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
+                          '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
+                          '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.txt': 'text/plain; charset=utf-8',
+                          '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml',
+                          '.wasm': 'application/wasm'}
+
         def __init__(self, *a, **k):
             super().__init__(*a, directory=store.web, **k)
 
@@ -256,6 +264,11 @@ def main():
     ap.add_argument('--offline', action='store_true', help='serve only; fetch nothing')
     a = ap.parse_args()
     global DEBUG; DEBUG = a.debug
+    for st in (sys.stdout, sys.stderr):   # a console that cannot show a character (older Windows terminals) must not stop the server
+        try: st.reconfigure(errors='replace')
+        except Exception: pass
+    if not os.path.isfile(os.path.join(a.web, 'index.html')):
+        sys.exit(f'Cannot find the page: {os.path.abspath(a.web)} has no index.html. Run this from a full copy of the repository, or pass --web <folder>.')
     store = Store(os.path.abspath(a.web), os.path.abspath(a.cache))
     if a.once:
         for n in FEEDS: store.fetch(n)
@@ -263,7 +276,10 @@ def main():
         return 0 if all(s['ok'] for s in store.status.values()) else 1
     if not a.offline:
         threading.Thread(target=refresher, args=(store,), daemon=True).start()
-    srv = ThreadingHTTPServer((a.bind, a.port), make_handler(store))
+    try:
+        srv = ThreadingHTTPServer((a.bind, a.port), make_handler(store))
+    except OSError as e:
+        sys.exit(f'Cannot listen on {a.bind}:{a.port} ({e}). Something else may be using that port; try --port 8080.')
     log('Earth, live at http://%s:%d  (feed status: /api/status)' % ('localhost' if a.bind in ('127.0.0.1', '0.0.0.0') else a.bind, a.port))
     try:
         srv.serve_forever()
