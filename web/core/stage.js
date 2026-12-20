@@ -43,3 +43,11 @@ composer.addPass(new OutputPass());
 export const spin = new THREE.Group(); root.add(spin); // Earth-fixed frame, rotated by sidereal time
 // Uniforms shared by the globe and the layers on it: Sun direction, cloud and wind settings.
 export const U = { sun: { value: new THREE.Vector3(1, 0, 0) }, cOn: { value: 1 }, time: { value: 0 }, wT: { value: 0 }, wOn: { value: 1 }, hasWind: { value: 0 }, wind: { value: null } };
+
+// While a hologram is showing, the browser window gets its own ordinary picture of the scene from a second renderer,
+// because the Looking Glass library takes over the main canvas for the light field image.
+export let mirror = null, mirrorCam = null, holoAim = null;
+export const eyeCam = () => (mirror && renderer.xr.isPresenting) ? mirrorCam : camera;   // the camera the browser picture, labels and clicks go by
+export const setMirror = v => { mirror = v; };
+export const setMirrorCam = v => { mirrorCam = v; };
+export const setHoloAim = v => { holoAim = v; };

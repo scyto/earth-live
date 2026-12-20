@@ -41,7 +41,9 @@ jobs:
         with:
           node-version: 22
       - name: Syntax check
-        run: node --check web/app.js && for f in web/core/*.js web/layers/*.js web/data/*.js; do node --check "$f" || exit 1; done && node --check web/feeds.js && node --check web/perf.js && node --check web/sat-worker.js
+        run: for f in web/*.js web/core/*.js web/layers/*.js web/ui/*.js web/data/*.js; do node --check "$f" || exit 1; done
+      - name: Every name is defined or imported
+        run: npm install --no-save eslint@9 globals && npx eslint -c tests/eslint.config.mjs web
       - name: Feed converter tests
         run: node --test tests/test_feeds.mjs tests/test_astro.mjs
       - name: Install headless Chromium

@@ -6,552 +6,21 @@ import { D2R, R2D, RE, wrap, gcDist } from './core/math.js';
 import { llv, radec } from './core/geo.js';
 import { astro, phaseName } from './core/astro.js';
 import { CLOCKS, CITIES } from './data/places.js';
-import { renderer, DPR, scene, camera, HOLO, QS, qnum, DISPLAY, LIGHT, root, vcam, HOLO_DIST, controls, composer, bloom, spin, U } from './core/stage.js';
+import { renderer, DPR, scene, camera, HOLO, QS, qnum, DISPLAY, LIGHT, root, vcam, HOLO_DIST, controls, composer, bloom, spin, U, mirror, mirrorCam, holoAim, eyeCam, setMirror, setMirrorCam, setHoloAim } from './core/stage.js';
 import { prog, showProg, getFile, mgr, tl, aniso, tex } from './core/loading.js';
+import { layerOn } from './core/state.js';
 import { sim, speed, A, setSim, setRate, setAstro, isLive } from './core/clock.js';
+// The order of these imports is the order things are created in, and layers that share the globe's centre are drawn in that order.
+import { T, texReady, WMAX, CLOUD_GLSL, MAXW, quakeU, QUAKE_GLSL, earthMat } from './layers/earth.js';
+import { DET, updateDetail, earth, clouds } from './layers/surface.js';
+import { glowTex, sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, mwU, milky, setMwWant, constel } from './layers/sky.js';
 import { satU, satPts, satNames, issIdx, issInfo, issRing, worker, requestSats } from './layers/satellites.js';
-
-// While a hologram is showing, the browser window gets its own ordinary picture of the scene from a second renderer,
-// because the Looking Glass library takes over the main canvas for the light field image.
-let mirror = null, mirrorCam = null, holoAim = null;
-const eyeCam = () => (mirror && renderer.xr.isPresenting) ? mirrorCam : camera;   // the camera the browser picture, labels and clicks go by
-
-const T = { day: tex('earth_day_4096.jpg', 1), night: tex('earth_lights_2048.jpg', 1), nrm: tex('earth_normal_2048.jpg'), spec: tex('earth_specular_2048.jpg'), cloud: tex('clouds_live.jpg') };
-const texReady = new Promise(r => { mgr.onLoad = r; });
-
-// ---------------------------------------------------------------- earth
-// Simulated cloud motion: a flow map built from the average wind belts (easterly trades,
-// mid-latitude westerlies, polar easterlies) plus slow eddies, applied to the real cloud photo.
-const WMAX = 6;   // hours: the furthest the clouds are moved from where the photo shows them
-const CLOUD_GLSL = `
-  const float WMAX = ${WMAX}.;
-  uniform float wT, wOn, hasWind; uniform sampler2D wind;
-  vec2 flowAt(vec2 uv){
-    float lat = (uv.y - 0.5)*3.14159;
-    if (hasWind > 0.5) {                                                // real GFS winds, m/s
-      vec2 w = (texture2D(wind, vec2(fract(uv.x - 0.5), uv.y)).rg*255. - 128.)/2.;
-      return vec2(w.x*3.6/(111.32*max(cos(lat), 0.15))/360., w.y*3.6/111.32/180.);
-    }
-    float a = abs(lat)*57.3;
-    float u = -6.0*smoothstep(32., 18., a) + 13.0*smoothstep(28., 45., a)*smoothstep(68., 50., a) - 4.0*smoothstep(65., 78., a);
-    float dLon = u*3.6/(111.32*max(cos(lat), 0.15));                  // degrees of longitude per hour
-    vec2 eddy = vec2(sin(uv.y*55. + sin(uv.x*23.)*2.), cos(uv.x*41. + sin(uv.y*31.)*2.))*0.6;
-    return vec2(dLon/360., 0.) + eddy*vec2(1./360., 1./180.);           // uv per hour
-  }
-  float cloudAt(sampler2D t, vec2 uv){
-    if (wOn < 0.5) return texture2D(t, uv).r;
-    // Trace each point back along the wind for the time elapsed since the photo, and read the photo once there.
-    // One sample keeps the clouds as sharp as the photo (the old method blended two shifted copies, which blurred them).
-    // The trace is capped: beyond a few hours a single wind field stops being a fair guide.
-    float h = clamp(wT, -WMAX, WMAX)/4.;
-    vec2 p = uv;
-    for (int i = 0; i < 4; i++) { p -= flowAt(p)*h; p.y = clamp(p.y, 0.002, 0.998); }
-    return texture2D(t, p).r;   // the cloud map repeats in longitude, so no seam at the date line
-  }
-  float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;
-T.cloud.wrapS = THREE.RepeatWrapping;
-// recent earthquakes, shared by the wave rings and the surface ripple: xyz = epicentre direction, w = magnitude; qa = age in seconds (-1 = unused)
-const MAXW = 24;
-// qr = (how far the waves are drawn in degrees, their drawn speed in degrees per second)
-const quakeU = { qp: { value: Array.from({ length: MAXW }, () => new THREE.Vector4()) }, qa: { value: new Float32Array(MAXW).fill(-1) }, qr: { value: Array.from({ length: MAXW }, () => new THREE.Vector2(2, 0.034)) } };
-// Rings and ripples reach roughly as far as the quake could be felt, and last as long as the waves take to get there:
-// about 200 km and a minute at M5, 600 km and 3 minutes at M6, 2,000 km and 9 minutes at M7, the whole globe near M9.
-// Where USGS has published a ShakeMap for the quake, the reach is the real extent of that map instead of the estimate.
-const QUAKE_GLSL = `
-  float quakeAng(vec3 n, vec3 q){ return degrees(2.*asin(min(1., length(n - q)*0.5))); }`;
-const earthMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud } },
-  vertexShader: `
-    varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
-    void main(){
-      vUv = uv; vO = position;
-      vec3 n = normalize(normal);
-      vec3 t = normalize(cross(vec3(0.,1.,0.), n) + vec3(1e-5,0.,0.));
-      mat3 m = mat3(modelMatrix);
-      vN = normalize(m*n); vT = normalize(m*t); vB = normalize(m*cross(n,t));
-      vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz;
-      gl_Position = projectionMatrix*viewMatrix*w;
-    }`,
-  fragmentShader: `
-    uniform sampler2D day, night, nrm, spec, cloud; uniform vec3 sun; uniform float cOn;
-    ${CLOUD_GLSL}
-    ${QUAKE_GLSL}
-    uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; uniform vec2 qr[${MAXW}];
-    uniform sampler2D det, detN; uniform vec4 detRect; uniform float detOn; uniform vec2 detSets, detK;
-    varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
-    vec2 sphUv(vec3 d){ return vec2(atan(d.z, -d.x)/6.2831853, 1. - acos(clamp(d.y, -1., 1.))/3.14159265); }
-    // Simulated ground ripple: while a quake's waves cross its felt area, the surface map (not the clouds) is nudged
-    // back and forth along the direction of travel. Greatly exaggerated so it can be seen from space.
-    vec2 quakeRipple(vec3 n){
-      vec3 d = vec3(0.);
-      for (int i = 0; i < ${MAXW}; i++){
-        float age = qa[i]; if (age < 0.) continue;
-        float m = qp[i].w, reach = qr[i].x, far = age*qr[i].y;
-        if (far > reach) continue;
-        vec3 q = qp[i].xyz; float ang = quakeAng(n, q);
-        if (ang > far + 1.) continue;
-        float bw = clamp(reach*0.12, 0.35, 2.5), s = ang - far;
-        float band = exp(-s*s/(bw*bw*(s < 0. ? 6. : 0.5)));                   // a wave train trailing behind the front
-        float rip = sin(s*6.2831853/(bw*0.7))*band*(1. - smoothstep(reach*0.6, reach, far));
-        vec3 t = n - q*dot(n, q); float tl = length(t);
-        if (tl > 1e-4) d += t/tl*rip*0.002*clamp(m - 4., 0.4, 3.);
-      }
-      if (dot(d, d) == 0.) return vec2(0.);
-      vec2 du = sphUv(normalize(n + d)) - sphUv(n); du.x = fract(du.x + 0.5) - 0.5;
-      return du;
-    }
-    void main(){
-      vec3 Ng = normalize(vN);
-      vec2 cUv = vUv;                       // clouds stay where they are
-      vec2 gUv = vUv + quakeRipple(normalize(vO));   // the ground moves
-      vec3 tn = texture2D(nrm, gUv).xyz*2. - 1.;
-      vec3 N = normalize(vT*tn.x*0.8 + vB*tn.y*0.8 + Ng*tn.z);
-      vec3 V = normalize(cameraPosition - vP), L = normalize(sun);
-      float mu = dot(Ng, L);
-      float dayMix = smoothstep(-0.10, 0.12, mu);
-      vec3 albedo = texture2D(day, gUv).rgb;
-      // sharper land streamed in for the area on screen when zoomed in (one extra lookup; detRect = u0, v0, width, height of the patch)
-      vec2 dq = vec2(fract(gUv.x - detRect.x), gUv.y - detRect.y)/detRect.zw;
-      vec2 dt = clamp(dq, 0., 1.); dt = vec2(dt.x*detK.x, 1. - (1. - dt.y)*detK.y);   // the patch fills the top-left part of the texture
-      vec3 dcol = texture2D(det, dt).rgb;
-      float dMix = 0.;
-      if (detOn > 0. && dq.x > 0. && dq.x < 1. && dq.y > 0. && dq.y < 1.) { vec2 de = min(dq, 1. - dq); dMix = smoothstep(0., 0.07, min(de.x, de.y))*detOn; }
-      albedo = mix(albedo, dcol, dMix*detSets.x);
-      float water = texture2D(spec, gUv).r;
-      float lum = dot(albedo, vec3(.3,.59,.11));
-      albedo = max(mix(vec3(lum), albedo, 1.3), 0.);                          // a little more colour
-      albedo = mix(albedo, albedo*vec3(0.55,0.85,1.5) + vec3(0.,0.004,0.02), water*0.55);   // deeper, bluer oceans
-      float c = cloudK(cloudAt(cloud, cUv))*cOn;
-      float cs = cloudK(cloudAt(cloud, cUv + 0.0018*vec2(-L.z, L.y)))*cOn;   // offset sample = cloud shadow
-      vec3 sunCol = mix(vec3(1.0,0.5,0.25), vec3(1.0,0.97,0.93), smoothstep(-0.04, 0.14, mu));
-      float ndl = max(dot(N, L), 0.);
-      vec3 col = albedo*sunCol*ndl*1.35*(1. - 0.55*cs) + albedo*vec3(0.010,0.016,0.034) + vec3(0.0006,0.0012,0.003);   // night side keeps a faint blue surface
-      vec3 H = normalize(L + V);
-      float fr = 0.03 + 0.97*pow(clamp(1. - dot(Ng, V), 0., 1.), 5.);   // clamped: a base a hair below zero makes pow() return NaN, which the glow pass spreads into a black square
-      float sp = pow(max(dot(mix(N, Ng, .8), H), 0.), 600.)*water*(1. - c);
-      float sh = pow(max(dot(Ng, H), 0.), 40.)*water*(1. - c)*0.08;
-      col += sunCol*(sp*(0.3 + fr*2.) + sh*0.35)*smoothstep(0., 0.08, mu);
-      col += vec3(0.02,0.05,0.1)*water*fr*dayMix;
-      vec3 nl = texture2D(night, gUv).rgb;
-      // Sharper city lights (NASA Black Marble tiles). Those tiles show faint blue-grey ground under the lights, while the
-      // base map is lights on black, so keep only what is warm and bright: lights are yellow-white, the ground is bluish.
-      vec3 dn = texture2D(detN, dt).rgb;
-      float dl = max(dn.r, dn.g);
-      nl = mix(nl, dn*0.75*clamp((dl - 0.62*dn.b)/0.38, 0., 1.)*smoothstep(0.03, 0.12, dl), dMix*detSets.y);   // the brightness gate drops moonlit desert and mountains, which are warm but dim
-      vec3 lights = pow(nl, vec3(1.35))*vec3(1.0,0.8,0.52)*4.2;
-      col += lights*(1. - dayMix)*(1. - 0.8*c);
-      float rim = pow(clamp(1. - dot(Ng, V), 0., 1.), 2.4);
-      vec3 sky = mix(vec3(1.0,0.42,0.16), vec3(0.36,0.62,1.0), smoothstep(-0.12, 0.06, mu));   // orange only along the day/night line
-      col = mix(col, sky*1.15, rim*smoothstep(-0.2, 0.2, mu)*0.65);
-      col = max(col, vec3(0.));
-      gl_FragColor = vec4(col, 1.);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`
-});
-// ---------------------------------------------------------------- sharper land when zoomed in
-// The shipped day map is about 10 km per pixel. Once the view is closer than that can show, the page fetches only the
-// 16 NASA Blue Marble tiles (512 px each, up to about 500 m per pixel) that cover what is on screen, paints them into
-// one 2048 px texture and blends it over the base map. Nothing is fetched at the normal view or while time runs fast.
-const DET = { key: '', want: '', wantAt: 0, loading: '', gen: 0, fade: 0, target: 0, off: 0, last: 0, warned: false, cache: new Map() };
-const DET_W = renderer.capabilities.maxTextureSize >= 8192 ? 10 : 8, DET_H = 6;   // the patch is at most 10 by 6 tiles: wide, like the screen
-const detMake = () => { const c = document.createElement('canvas'); c.width = c.height = 512; const t = new THREE.CanvasTexture(c);   // resized to fit each patch, so only what is used is sent to the GPU
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return { cv: c, ctx: c.getContext('2d'), tex: t }; };   // mipmapped, so a patch sharper than the screen does not shimmer
-const detDay = detMake(), detNight = detMake();
-Object.assign(earthMat.uniforms, { det: { value: detDay.tex }, detN: { value: detNight.tex }, detRect: { value: new THREE.Vector4(0, 0, 1, 1) }, detOn: { value: 0 }, detK: { value: new THREE.Vector2(1, 1) }, detSets: { value: new THREE.Vector2(0, 0) } });
-const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/';
-const detUrl = (night, z, r, c) => GIBS + (night ? `VIIRS_Black_Marble/default/2016-01-01/500m/${z}/${r}/${c}.png` : `BlueMarble_NextGeneration/default/500m/${z}/${r}/${c}.jpeg`);
-// Day tiles are cacheable for three days by the browser. NASA marks the night tiles "do not cache", and they are much
-// larger, so those are kept in the browser's Cache Storage instead (a static 2016 map never changes).
-let tileStore;
-async function nightTile(url) {
-  if (tileStore === undefined) tileStore = await caches.open('earth-live-tiles-v1').catch(() => null);
-  let r = tileStore && await tileStore.match(url);
-  if (!r) {
-    r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
-    if (tileStore) { tileStore.put(url, r.clone()).catch(() => {});
-      if (Math.random() < 0.02) tileStore.keys().then(k => { if (k.length > 600) k.slice(0, 200).forEach(x => tileStore.delete(x)); }); }   // keep the store bounded
-  }
-  return createImageBitmap(await r.blob());
-}
-function detTile(url, night) {
-  let p = DET.cache.get(url);
-  if (p) { DET.cache.delete(url); DET.cache.set(url, p); return p; }   // most recently used last
-  p = night ? nightTile(url) : new Promise((ok, no) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = () => no(new Error('tile not reachable')); im.src = url; });
-  p.catch(() => DET.cache.delete(url));
-  DET.cache.set(url, p);
-  if (DET.cache.size > 160) DET.cache.delete(DET.cache.keys().next().value);
-  return p;
-}
-const _dv = new THREE.Vector3();
-function updateDetail(now) {
-  DET.fade += (DET.target - DET.fade) * 0.08; earthMat.uniforms.detOn.value = DET.fade < 0.004 ? 0 : DET.fade;
-  if (now - DET.last < 250) return; DET.last = now;
-  if (layerOn.detail === false || speed > 60 || now < DET.off || LIGHT) { DET.target = 0; return; }
-  const cam = eyeCam(), p = spin.worldToLocal(_dv.copy(cam.position)), d = p.length(), half = Math.tan(cam.fov * D2R / 2);
-  const degPx = (d - 1) * 2 * half / (innerHeight * DPR) / D2R;                      // degrees of ground per real screen pixel, straight down
-  const lat = Math.asin(p.y / d) / D2R, lon = Math.atan2(-p.z, p.x) / D2R;
-  // How far up and sideways the ground on screen reaches, as an angle at the Earth's centre: the ray through the edge of the
-  // window is followed to where it meets the globe. Ground more than 40 degrees away is seen too slanted for extra detail to show.
-  const reach = t => { const th = Math.atan(t), s = d * Math.sin(th); return Math.min(0.7, s >= 1 ? Math.acos(1 / d) : Math.asin(s) - th); };
-  const vV = reach(half), vH = reach(half * cam.aspect);
-  // 10% extra so the soft edge of the patch stays off screen; meridians close in away from the equator, so the far edge of the view sets the width
-  const needLat = 2.2 * vV / D2R, needLon = 2.2 * vH / D2R / Math.max(0.25, Math.cos(Math.min(1.4, Math.abs(lat) * D2R + vV * 0.6)));
-  // Take the sharpest level the screen can show (allowing a little extra) for which a patch of at most 10 by 6 tiles covers the view.
-  // One tile more than the bare width, because tiles sit on a fixed grid and the view is rarely centred on it.
-  const z0 = Math.min(7, Math.floor(Math.log2(0.5625 * 1.7 / degPx)));
-  let z = z0, nc = 0, nr = 0, span = 0;
-  for (; z >= 4; z--) { span = 288 / 2 ** z; nc = Math.max(2, Math.ceil(needLon / span) + 1); nr = Math.max(2, Math.ceil(needLat / span) + 1); if (nc <= DET_W && nr <= DET_H) break; }
-  if (z < 4 && z0 >= 4) { z = 4; span = 18; nc = Math.min(nc, DET_W); nr = Math.min(nr, DET_H); }   // near the poles no patch is wide enough: sharpen the middle of the view and let it fade out
-  if (z < 4) { DET.target = 0; return; }   // levels 0 to 3 are no sharper than the base map
-  const mu = p.normalize().transformDirection(spin.matrixWorld).dot(U.sun.value);   // > 0: the centre of the view is in daylight
-  const day = mu > -0.25, night = mu < 0.25;                                          // fetch only the map that can be seen; both near the day/night line
-  const cols = 360 / span, rows = 180 / span;
-  const c0 = ((Math.round((lon + 180) / span - nc / 2) % cols) + cols) % cols, r0 = Math.min(rows - nr, Math.max(0, Math.round((90 - lat) / span - nr / 2)));
-  const key = z + '/' + nc + 'x' + nr + '/' + r0 + '/' + c0 + (day ? 'd' : '') + (night ? 'n' : '');
-  if (key === DET.key) { DET.target = 1; return; }
-  if (key !== DET.want) { DET.want = key; DET.wantAt = now; return; }   // wait until the view has settled on this patch
-  if (now - DET.wantAt < 350 || DET.loading === key) return;
-  const gen = ++DET.gen; DET.loading = key;
-  const set = nightSet => { const jobs = []; for (let j = 0; j < nr; j++) for (let i = 0; i < nc; i++) jobs.push(detTile(detUrl(nightSet, z, r0 + j, (c0 + i) % cols), nightSet)); return Promise.all(jobs); };
-  Promise.all([day ? set(false) : null, night ? set(true) : null]).then(([D, N]) => {
-    if (gen !== DET.gen) return;   // the view moved on while these loaded
-    for (const [ims, t] of [[D, detDay], [N, detNight]]) if (ims) {
-      if (t.cv.width !== nc * 512 || t.cv.height !== nr * 512) { t.tex.dispose(); t.cv.width = nc * 512; t.cv.height = nr * 512; }   // a new size needs a new GPU texture
-      ims.forEach((im, k) => t.ctx.drawImage(im, (k % nc) * 512, Math.floor(k / nc) * 512, 512, 512)); t.tex.needsUpdate = true; }
-    earthMat.uniforms.detRect.value.set(c0 * span / 360, 1 - (r0 + nr) * span / 180, nc * span / 360, nr * span / 180);
-    earthMat.uniforms.detSets.value.set(D ? 1 : 0, N ? 1 : 0);
-    DET.key = key; DET.target = 1;
-  }).catch(err => {
-    DET.off = performance.now() + 60000;   // try again in a minute
-    if (!DET.warned) { DET.warned = true; console.warn('[earth-live] sharper map tiles not reachable, keeping the base map: ' + err.message); }
-  }).finally(() => { if (DET.loading === key) DET.loading = ''; });
-}
-const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthMat);
-spin.add(earth);
-
-const cloudMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud } }, transparent: true, depthWrite: false,
-  vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
-    void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform sampler2D cloud; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;
-    ${CLOUD_GLSL}
-    void main(){
-      float a = cloudK(cloudAt(cloud, vUv));
-      vec3 N = normalize(vN); float mu = dot(N, normalize(sun));
-      float lit = smoothstep(-0.12, 0.3, mu);
-      vec3 sunCol = mix(vec3(1.0,0.5,0.28), vec3(1.0), smoothstep(-0.02, 0.16, mu));
-      vec3 V = normalize(cameraPosition - vP);
-      float edge = smoothstep(0.0, 0.3, dot(N, V));
-      gl_FragColor = vec4(sunCol*lit*(0.66 + 0.24*a) + vec3(0.006,0.010,0.020), a*cOn*mix(0.4, 0.97, edge));
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`
-});
-const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.005, 160, 80), cloudMat);
-spin.add(clouds);
-
-// The visible glow of the real atmosphere is a thin line, about 100 km or 1.5 % of the radius. This shell is 2.5 %:
-// a little generous so it still reads from far away, but no thick white halo.
-const ATMO_R = 1.025, ATMO_EDGE = Math.sqrt(1 - 1 / (ATMO_R * ATMO_R));   // value of f where the line of sight grazes the surface
-const atmo = new THREE.Mesh(new THREE.SphereGeometry(ATMO_R, 128, 64), new THREE.ShaderMaterial({
-  uniforms: { sun: U.sun, light: { value: 0 } }, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  vertexShader: `varying vec3 vN, vP; void main(){ vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform vec3 sun; uniform float light; varying vec3 vN, vP;
-    void main(){
-      vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
-      float f = clamp(-dot(N, V), 0., 1.);
-      float h = clamp(f/${ATMO_EDGE.toFixed(4)}, 0., 1.);                      // 0 at the top of the atmosphere, 1 at the ground
-      float g = pow(h, 4.)*(1. - smoothstep(${ATMO_EDGE.toFixed(4)}, ${(ATMO_EDGE * 1.5).toFixed(4)}, f));   // air thins quickly with height
-      float mu = dot(N, normalize(sun));
-      // blue by day; a thin, dim orange band only right at the day/night line, then nothing on the night side
-      vec3 col = mix(vec3(1.0,0.45,0.18)*0.55, vec3(0.40,0.66,1.0), smoothstep(-0.10, 0.10, mu));
-      float a = g*smoothstep(-0.16, 0.22, mu);
-      gl_FragColor = light > 0.5 ? vec4(col*0.9, clamp(a*1.1, 0., 1.)) : vec4(col*a*1.25, 1.);   // on white: a blue tint, not added light
-    }`
-}));
-root.add(atmo);
-if (LIGHT) { atmo.material.blending = THREE.NormalBlending; atmo.material.uniforms.light.value = 1; }
-
-// ---------------------------------------------------------------- sky: sun, moon, stars
-function glowTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); const g = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, s]) => g.addColorStop(o, s)); x.fillStyle = g; x.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
-const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([[0, '#fff'], [0.05, '#fff8e8'], [0.16, 'rgba(255,205,140,.4)'], [1, 'rgba(255,150,70,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 3, 3) }));
-sunSprite.scale.setScalar(HOLO ? 0.55 : 60); root.add(sunSprite);
-if (LIGHT) sunSprite.visible = false;   // added light can't show on white
-const moonLight = new THREE.DirectionalLight(0xffffff, 2.2); root.add(moonLight);
-const moon = new THREE.Mesh(new THREE.SphereGeometry(1737 / RE, 48, 24), new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 1 }));
-root.add(moon);
-
-const starGroup = new THREE.Group(); root.add(starGroup);
-if (DISPLAY && !QS.has('stars')) starGroup.visible = false;   // these displays want a solid background
-// In the hologram the stars are a flat backdrop: each one is projected along its direction onto a plane behind the globe,
-// so the whole sky sits at one depth (stars are effectively at infinity) instead of wrapping around the globe as a shell.
-const starU = { px: { value: DPR }, plane: { value: HOLO ? 1.5 : 0 }, skyK: { value: 6 } };
-const STAR_PROJ = `uniform float plane, skyK; varying float vK;
-  vec4 starPos(vec3 p){
-    vK = 1.;
-    if (plane <= 0.) return projectionMatrix*modelViewMatrix*vec4(p,1.);
-    mat3 R = mat3(viewMatrix);                        // viewer's orientation; shared by every view of the light field
-    vec3 d = R*normalize(mat3(modelMatrix)*p);        // star direction as the viewer sees it
-    if (d.z > -0.08) { vK = 0.; d.z = -0.08; }        // behind the viewer: dropped
-    vec3 q = vec3(d.xy*(skyK/-d.z), -plane);          // skyK sets how wide a patch of sky fills the frame
-    return projectionMatrix*viewMatrix*vec4(q*R, 1.); // q*R = transpose(R)*q: the backdrop always faces the viewer, like a skybox
-  }`;
-function buildStars(arr, lines) {
-  const n = arr.length / 4, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mag = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const ra = ((arr[i * 4] % 360) + 360) % 360 * D2R, dec = arr[i * 4 + 1] * D2R, m = arr[i * 4 + 2], bv = arr[i * 4 + 3];
-    radec(ra, dec, 900).toArray(pos, i * 3); mag[i] = m;
-    const t = Math.max(-0.4, Math.min(2, bv)); // B-V to rough RGB
-    const c = t < 0.4 ? [0.75 + t * 0.5, 0.85 + t * 0.3, 1] : t < 1.2 ? [1, 1 - (t - 0.4) * 0.25, 1 - (t - 0.4) * 0.6] : [1, 0.8 - (t - 1.2) * 0.2, 0.52 - (t - 1.2) * 0.2];
-    col.set(c, i * 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('mag', new THREE.BufferAttribute(mag, 1));
-  starGroup.add(new THREE.Points(g, new THREE.ShaderMaterial({
-    uniforms: starU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `attribute float mag; attribute vec3 color; uniform float px; varying vec3 vC; varying float vA;
-      ${STAR_PROJ}
-      void main(){ gl_Position = starPos(position);
-        float b = pow(10., -0.4*(mag - 1.0)); gl_PointSize = clamp(1.5 + 2.6*sqrt(b), 1.5, 6.0)*px;
-        vA = clamp(b*1.6 + 0.3, 0.3, 2.4); vC = color; }`,
-    fragmentShader: `varying vec3 vC; varying float vA, vK;
-      void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1. || vK < .999) discard; gl_FragColor = vec4(vC*vA*exp(-r*3.), 1.); }`
-  })));
-  const lp = [];
-  lines.forEach(seg => { for (let i = 0; i < seg.length - 1; i++) { const a = seg[i], b = seg[i + 1]; lp.push(...radec(a[0] * D2R, a[1] * D2R, 880).toArray(), ...radec(b[0] * D2R, b[1] * D2R, 880).toArray()); } });
-  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
-  constel = new THREE.LineSegments(lg, new THREE.ShaderMaterial({
-    uniforms: starU, transparent: true, depthWrite: false,
-    vertexShader: `${STAR_PROJ}
-      void main(){ gl_Position = starPos(position); }`,
-    fragmentShader: `varying float vK; void main(){ if (vK < .999) discard; gl_FragColor = vec4(0.365, 0.498, 0.659, 0.09);
-      #include <colorspace_fragment>
-    }`
-  }));
-  constel.frustumCulled = false;
-  starGroup.add(constel);
-  return n;
-}
-// The Milky Way: NASA's all-sky map of 1.7 billion Gaia stars (the bright ones are left out; ours are drawn as points on top).
-// It is a plain right ascension / declination map, so each pixel's own sky direction picks its place in the picture.
-// Kept dim on purpose: next to a sunlit Earth the real Milky Way would be far too faint to see at all.
-const MW_GAIN = qnum('mw', 0.3);
-const mwU = { ...starU, map: { value: null }, gain: { value: 0 } };
-let milky = null, mwWant = 1;
-new THREE.TextureLoader().load('tex/milkyway_4096.jpg', t => {
-  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping;
-  mwU.map.value = t;
-  milky = new THREE.Mesh(new THREE.SphereGeometry(940, 96, 48), new THREE.ShaderMaterial({
-    uniforms: mwU, side: THREE.BackSide, depthWrite: false, depthTest: false,
-    vertexShader: `varying vec3 vD;
-      ${STAR_PROJ}
-      void main(){ gl_Position = starPos(position); vD = position;
-        if (plane > 0.) {   // flat backdrop: carry the sky direction in a form that stays exact across each flat triangle
-          mat3 RM = mat3(viewMatrix)*mat3(modelMatrix); vec3 d = RM*normalize(position);
-          vD = vec3(d.xy/-min(d.z, -0.08), -1.)*RM; } }`,
-    fragmentShader: `uniform sampler2D map; uniform float gain; varying vec3 vD; varying float vK;
-      void main(){ if (vK < .999) discard; vec3 d = normalize(vD);
-        vec2 uv = vec2(0.5 - atan(-d.z, d.x)/6.2831853, 0.5 + asin(clamp(d.y, -1., 1.))/3.14159265);   // picture centre is 0 h, right ascension grows to the left
-        gl_FragColor = vec4(texture2D(map, uv).rgb*gain, 1.);
-        #include <colorspace_fragment>
-      }`
-  }));
-  milky.renderOrder = -10; milky.frustumCulled = false; milky.visible = !!mwWant;
-  starGroup.add(milky);
-}, undefined, () => console.warn('[earth-live] Milky Way picture tex/milkyway_4096.jpg did not load; the sky stays black behind the stars'));
-let constel = null, wxKey = '', weather = {};
-
-// ---------------------------------------------------------------- earthquakes
-let quakes = [], quakePts = null;
-const waveU = { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun };
-const waves = new THREE.Mesh(new THREE.SphereGeometry(1.002, 160, 80), new THREE.ShaderMaterial({
-  uniforms: waveU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  vertexShader: `varying vec3 vL; void main(){ vL = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `${QUAKE_GLSL}
-    uniform vec4 qp[${MAXW}]; uniform float qa[${MAXW}]; uniform vec2 qr[${MAXW}]; varying vec3 vL;
-    void main(){
-      vec3 col = vec3(0.), n = normalize(vL);   // re-normalised per pixel: the interpolated value is not unit length, which made small rings polygons
-      for (int i = 0; i < ${MAXW}; i++){
-        float age = qa[i]; if (age < 0.) continue;
-        float ang = quakeAng(n, qp[i].xyz);   // exact angle from the epicentre, also for tiny rings
-        float m = qp[i].w, amp = max((m - 3.5)*0.35, 0.2);
-        float reach = qr[i].x, vs = qr[i].y, vp = vs*4.4, felt = reach/vs;   // surface waves about 3.8 km/s, P waves about 4.4 times faster
-        float p = ang - age*vp, s = ang - age*vs;
-        float fp = 1. - smoothstep(reach*0.6, reach, age*vp), fs = 1. - smoothstep(reach*0.6, reach, age*vs);
-        float wp = min(0.15, reach*0.01), ws = min(0.2, reach*0.012);
-        col += vec3(.55,.8,1.)*exp(-p*p/wp)*amp*0.35*fp;
-        col += vec3(1.,.42,.25)*exp(-s*s/ws)*amp*0.7*fs;
-        float pulse = fract(age*vs/1.02); float rr = ang - pulse*min(2.5*m*0.4, reach);     // epicentre marker pulse, every 30 s at real speed
-        col += vec3(1.,.35,.25)*exp(-rr*rr/0.04)*(1. - pulse)*0.7*(1. - smoothstep(felt, felt*1.1 + 20., age));   // the epicentre pulses only while it was being felt
-      }
-      gl_FragColor = vec4(col, 1.);
-    }`
-}));
-spin.add(waves);
-
-// Real shaking maps: for a recent quake that has a USGS ShakeMap, load its intensity contours (the lines of equal shaking,
-// from MMI 3.5 "weak, felt by some" upward) and draw them in USGS's own colours while the waves cross the area.
-const shakes = {}, shakeGroup = new THREE.Group(), _qv = new THREE.Vector3(); spin.add(shakeGroup);
-let shakeBusy = 0, shakeHold = 0;
-function wantShake(q) {
-  if (!q.sm || !q.id || shakes[q.id] || shakeBusy >= 2) return;
-  const ids = Object.keys(shakes);
-  if (ids.length > 60) {
-    // Full: make room only by dropping a map whose earthquake is no longer in its six-hour window. Maps still in the window
-    // stay (also failed ones, so they are not asked for again), otherwise each drop would be re-requested on the next frame.
-    if (performance.now() < shakeHold) return;
-    const inWindow = new Set(quakes.filter(x => x.id && sim >= x.t && sim - x.t < 6 * 3600e3).map(x => x.id));
-    const old = ids.find(id => !inWindow.has(id) && (shakes[id].obj || shakes[id].done));
-    if (!old) { shakeHold = performance.now() + 5000; return; }   // nothing can go yet: look again in a few seconds
-    const o = shakes[old].obj; if (o) { shakeGroup.remove(o); o.geometry.dispose(); o.material.dispose(); for (const x of quakes) if (x.shake === o) { x.shake = null; x.reachSM = 0; } }
-    delete shakes[old];
-  }
-  const k = shakes[q.id] = { obj: null, reach: 0 }; shakeBusy++;
-  (async () => {
-    const d = await (await fetch(`https://earthquake.usgs.gov/earthquakes/feed/v1.0/detail/${encodeURIComponent(q.id)}.geojson`)).json();
-    const c = d.properties.products.shakemap[0].contents['download/cont_mmi.json'];
-    const g = await (await fetch(c.url)).json();
-    const pos = [], col = [], cc = new THREE.Color(), e = q.v.clone().normalize(); let far = 0;
-    for (const f of g.features) {
-      if (!(f.properties.value >= 3.5) || f.geometry.type !== 'MultiLineString') continue;
-      cc.set(f.properties.color || '#ffd080');
-      for (const line of f.geometry.coordinates) for (let i = 0; i < line.length; i++) {
-        const v = llv(line[i][1], line[i][0], 1.0035); far = Math.max(far, v.clone().normalize().angleTo(e));
-        if (i > 0) { const u = llv(line[i - 1][1], line[i - 1][0], 1.0035); pos.push(u.x, u.y, u.z, v.x, v.y, v.z); col.push(cc.r, cc.g, cc.b, cc.r, cc.g, cc.b); }
-      }
-    }
-    if (!pos.length) return;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    k.obj = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false }));
-    k.reach = Math.max(1, THREE.MathUtils.radToDeg(far)); shakeGroup.add(k.obj);
-    for (const x of quakes) if (x.id === q.id) { x.shake = k.obj; x.reachSM = k.reach; }
-  })().catch(err => console.warn(`[earth-live] no ShakeMap contours for ${q.id}: ${err.message}`)).finally(() => { shakeBusy--; k.done = true; });
-}
-function buildQuakes(list) {
-  quakes = list.map(q => ({ lon: q[0], lat: q[1], depth: q[2], mag: q[3], t: q[4], place: q[5], alert: q[6], tsunami: q[7], id: q[8], sm: q[9], v: llv(q[1], q[0], 1.003) }));
-  for (const q of quakes) { const k = shakes[q.id]; if (k && k.obj) { q.shake = k.obj; q.reachSM = k.reach; } }   // keep maps already loaded
-  const n = quakes.length, pos = new Float32Array(n * 3), sz = new Float32Array(n), al = new Float32Array(n);
-  quakes.forEach((q, i) => { q.v.toArray(pos, i * 3); sz[i] = q.mag; });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('mag', new THREE.BufferAttribute(sz, 1)); g.setAttribute('age', new THREE.BufferAttribute(al, 1));
-  quakePts = new THREE.Points(g, new THREE.ShaderMaterial({
-    uniforms: { px: { value: DPR } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `attribute float mag; attribute float age; uniform float px; varying float vA; varying vec3 vC;
-      void main(){
-        vec4 mv = modelViewMatrix*vec4(position,1.);
-        vec3 n = normalize(mat3(modelViewMatrix)*position);
-        float facing = step(0., dot(n, normalize(-mv.xyz)) + 0.05);
-        if (age < 0. || facing < .5) { gl_Position = vec4(2.,2.,2.,1.); return; }
-        gl_Position = projectionMatrix*mv;
-        gl_PointSize = (2. + pow(max(mag - 2., 0.), 1.5)*2.2)*px;
-        float h = age/3600.;
-        vC = h < 1. ? vec3(1.,.25,.15) : h < 24. ? vec3(1.,.45,.25) : h < 72. ? vec3(1.,.65,.3) : vec3(.9,.75,.45);
-        vA = h < 24. ? 1.4 : h < 72. ? .7 : .35;
-      }`,
-    fragmentShader: `varying float vA; varying vec3 vC; void main(){ vec2 d = gl_PointCoord - .5; float r = length(d)*2.; if (r > 1.) discard;
-      float ring = smoothstep(.62,.75,r)*(1. - smoothstep(.85,1.,r)); float core = 1. - smoothstep(0.,.4,r);
-      gl_FragColor = vec4(vC*vA*(ring + core*.9), 1.); }`
-  }));
-  spin.add(quakePts);
-}
-
-// ---------------------------------------------------------------- aurora + events
-let aurora = null, curtains = null, auroraKp = 1, events = [], evPts = null;
-function buildAurora(a) {
-  const data = new Uint8Array(360 * 181); a.grid.forEach((v, i) => data[i] = Math.min(255, v * 2.55));
-  const t = new THREE.DataTexture(data, 360, 181, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true;
-  aurora = new THREE.Mesh(new THREE.SphereGeometry(1.012, 180, 90), new THREE.ShaderMaterial({
-    uniforms: { g: { value: t }, sun: U.sun, time: U.time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `varying vec2 vUv; varying vec3 vN, vP; void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `uniform sampler2D g; uniform vec3 sun; uniform float time; varying vec2 vUv; varying vec3 vN, vP;
-      void main(){
-        float v = texture2D(g, vec2(fract(vUv.x - .5), vUv.y)).r;
-        float mu = dot(normalize(vN), normalize(sun));
-        float night = smoothstep(0.15, -0.15, mu);
-        float shimmer = 0.8 + 0.2*sin(vUv.x*160. + time*0.9 + sin(vUv.x*37. - time*.4)*3.);
-        float i = smoothstep(0.04, 0.5, v)*shimmer;
-        vec3 col = mix(vec3(.15,1.,.45), vec3(.9,.25,.6), smoothstep(.5,.95,v));
-        vec3 V = normalize(cameraPosition - vP); float limb = 1. + 2.*pow(clamp(1. - dot(normalize(vN), V), 0., 1.), 2.);
-        gl_FragColor = vec4(col*i*night*0.9*limb, 1.);
-      }`
-  }));
-  spin.add(aurora);
-  // curtains: one folded ribbon per hemisphere along the peak of the forecast oval
-  const kp = auroraKp, hgt = 1 + 0.16 * kp;
-  const pos = [], att = [], idx = [];
-  for (const hemi of [1, -1]) {
-    const peaks = [];
-    for (let lon = 0; lon < 360; lon++) {
-      let best = 0, bl = 65 * hemi;
-      for (let la = 45; la <= 88; la++) { const v = a.grid[(hemi * la + 90) * 360 + lon]; if (v > best) { best = v; bl = hemi * la; } }
-      peaks.push([bl, best]);
-    }
-    const base = pos.length / 3;
-    for (let i = 0; i <= 360; i++) {
-      let sl = 0, sv = 0, w = 0; for (let k = -4; k <= 4; k++) { const p2 = peaks[(i + k + 360) % 360]; const wk = 1 - Math.abs(k) / 5; sl += p2[0] * wk; sv += p2[1] * wk; w += wk; }
-      const lon = i, lat = sl / w, val = sv / w;
-      for (const v of [0, 1]) { pos.push(0, 0, 0); att.push(lon, lat, val, v); }
-      if (i < 360) { const b = base + i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
-    }
-  }
-  const cg = new THREE.BufferGeometry();
-  cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  cg.setAttribute('a', new THREE.Float32BufferAttribute(att, 4));
-  cg.setIndex(idx);
-  cg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.2);
-  curtains = new THREE.Mesh(cg, new THREE.ShaderMaterial({
-    uniforms: { sun: U.sun, time: U.time, hgt: { value: hgt }, kp: { value: kp } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    vertexShader: `attribute vec4 a; uniform float time, hgt; varying float vV, vVal, vLon, vNight, vLimb;
-      uniform vec3 sun;
-      void main(){
-        float lon = radians(a.x), v = a.w;
-        float fold = 0.9*sin(a.x*0.35 + time*0.13) + 0.5*sin(a.x*1.1 - time*0.21) + 0.25*sin(a.x*3.7 + time*0.5);
-        float lat = radians(a.y + fold*sign(a.y)*0.6);
-        float r = 1.0 + (95.0 + v*(hgt - 1.0)*6371.0*0.35)/6371.0;
-        vec3 p = vec3(cos(lat)*cos(lon), sin(lat), -cos(lat)*sin(lon))*r;
-        vec4 w = modelMatrix*vec4(p,1.);
-        vNight = smoothstep(0.12, -0.18, dot(normalize(w.xyz), normalize(sun)));
-        vec3 V = normalize(cameraPosition - w.xyz);
-        vLimb = 1. - abs(dot(normalize(w.xyz), V));
-        vV = v; vVal = a.z; vLon = a.x;
-        gl_Position = projectionMatrix*viewMatrix*w;
-      }`,
-    fragmentShader: `uniform float time, kp; varying float vV, vVal, vLon, vNight, vLimb;
-      float h(float x){ return fract(sin(x*127.1)*43758.5453); }
-      float n1(float x){ float i = floor(x), f = fract(x); return mix(h(i), h(i+1.), f*f*(3.-2.*f)); }
-      void main(){
-        float x = vLon*6.0;
-        float rays = 0.35 + 0.65*pow(max(n1(x + time*0.8)*n1(x*2.3 - time*1.3 + 7.), 0.), 0.7);
-        float pulse = 0.75 + 0.25*sin(time*0.7 + vLon*0.05);
-        float strength = smoothstep(3., 40., vVal);
-        float prof = smoothstep(0., 0.08, vV)*pow(clamp(1. - vV, 0., 1.), 1.6);
-        vec3 green = vec3(0.2, 1.0, 0.45), red = vec3(0.95, 0.2, 0.35);
-        vec3 col = mix(green, red, smoothstep(0.35, 0.95, vV)*(0.4 + 0.12*kp));
-        col += vec3(0.6, 0.3, 1.0)*smoothstep(0.06, 0.0, vV)*0.5;
-        float a = strength*prof*rays*pulse*vNight*(0.5 + 1.2*vLimb);
-        gl_FragColor = vec4(col*a*1.4, 1.);
-      }`
-  }));
-  spin.add(curtains);
-}
-const EVN = { FL: 'Flood', WF: 'Wildfire', TC: 'Tropical cyclone', VO: 'Volcano', DR: 'Drought' };
-function buildEvents(list) {
-  events = list.map(e => ({ type: e[0], name: e[1], alert: e[2], lon: e[3], lat: e[4], v: llv(e[4], e[3], 1.004) }));
-  const pos = new Float32Array(events.length * 3), c = new Float32Array(events.length * 3);
-  events.forEach((e, i) => { e.v.toArray(pos, i * 3); c.set(e.alert === 'Red' ? [1, .3, .2] : e.alert === 'Orange' ? [1, .6, .2] : [1, .8, .45], i * 3); });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  evPts = new THREE.Points(g, new THREE.ShaderMaterial({
-    uniforms: { px: { value: DPR } }, transparent: true, depthWrite: false,
-    vertexShader: `attribute vec3 color; uniform float px; varying vec3 vC; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vec3 n = normalize(mat3(modelViewMatrix)*position);
-      if (dot(n, normalize(-mv.xyz)) < 0.) { gl_Position = vec4(2.,2.,2.,1.); return; } vC = color; gl_Position = projectionMatrix*mv; gl_PointSize = 7.*px; }`,
-    fragmentShader: `varying vec3 vC; void main(){ vec2 d = abs(gl_PointCoord - .5); float r = d.x + d.y; if (r > .5) discard; gl_FragColor = vec4(vC*(r > .36 ? 1.1 : .45), r > .36 ? 1. : .6); }`
-  }));
-  spin.add(evPts);
-}
+import { quakes, quakePts, waves, shakeGroup, _qv, wantShake, buildQuakes } from './layers/quakes.js';
+import { aurora, curtains, events, evPts, setAuroraKp, buildAurora, EVN, buildEvents } from './layers/aurora.js';
+import { labels, addLabel, tmp, drawLabels } from './ui/labels.js';
 
 // ---------------------------------------------------------------- city lights ("here")
+let wxKey = '', weather = {};   // which cloud photo and wind map are loaded, and what data/weather.json says about them
 const cityGroup = new THREE.Group(); spin.add(cityGroup);
 const cityTex = glowTex([[0, '#fff'], [0.12, '#d8ffe9'], [0.35, 'rgba(90,255,160,.35)'], [1, 'rgba(60,255,140,0)']]);
 let lit = [];
@@ -563,30 +32,6 @@ function addCity(c, save = true) {
   s.position.copy(llv(c.lat, c.lon, 1.006)); s.scale.setScalar(0.011); s.userData = c; cityGroup.add(s);
   if (save) { lit.push(c); try { localStorage.setItem('earth-lit', JSON.stringify(lit.slice(-40))); } catch (e) {} }
   addLabel('city', () => s.getWorldPosition(new THREE.Vector3()), () => `<b>${esc(c.n)}</b>`, true);
-}
-
-// ---------------------------------------------------------------- labels
-const labels = [];
-function addLabel(cls, pos, html, surface) {
-  const el = document.createElement('div'); el.className = 'tag ' + cls; $('labels').appendChild(el);
-  const L = { el, pos, html, surface, on: true, last: '' }; labels.push(L); return L;
-}
-const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
-function occluded(p) { // is world point p hidden by the Earth from the camera?
-  const c = eyeCam().position, d = tmp2.subVectors(p, c), len = d.length(); d.divideScalar(len);
-  const b = c.dot(d), cc = c.lengthSq() - 0.998 * root.scale.x * root.scale.x; const disc = b * b - cc; if (disc < 0) return false;
-  const t = -b - Math.sqrt(disc); return t > 0 && t < len - 1e-3;
-}
-function drawLabels() {
-  for (const L of labels) {
-    if (!L.on) { L.el.style.opacity = 0; continue; }
-    const p = L.pos(); if (!p) { L.el.style.opacity = 0; continue; }
-    const hid = occluded(p); tmp.copy(p).project(eyeCam());
-    if (hid || tmp.z > 1) { L.el.style.opacity = 0; continue; }
-    const h = L.html(); if (h !== L.last) { L.el.innerHTML = h; L.last = h; }
-    L.el.style.opacity = 1;
-    L.el.style.transform = `translate(${((tmp.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - tmp.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-140%)`;
-  }
 }
 
 // ---------------------------------------------------------------- time
@@ -618,10 +63,9 @@ const LAYERS = [
   ['aurora', 'Aurora', '#5dffa8', v => { aurora && (aurora.visible = v); curtains && (curtains.visible = v); }],
   ['events', 'Natural events', '#ffb38a', v => evPts && (evPts.visible = v)],
   ['stars', 'Star patterns', '#5d7fa8', v => constel && (constel.visible = v)],
-  ['milky', 'Milky Way', '#b9a98f', v => { mwWant = +v; if (milky) milky.visible = v; }],
+  ['milky', 'Milky Way', '#b9a98f', v => { setMwWant(+v); if (milky) milky.visible = v; }],
   ['labels', 'Labels', '#e9eef5', v => $('labels').style.display = v ? '' : 'none']
 ];
-const layerOn = {};
 $('layers').innerHTML = '<span class="lbl">Show</span>' + LAYERS.map(([k, n, c]) => `<button data-l="${k}" aria-pressed="true"><i class="dot" style="background:${c}"></i>${n}</button>`).join('');
 $('layers').addEventListener('click', e => {
   const b = e.target.closest('[data-l]'); if (!b) return;
@@ -911,7 +355,7 @@ if (HOLO) {
       if (key === fKey) return; fKey = key;
       cfg.targetX = focus * Math.cos(ty) * Math.sin(tx); cfg.targetY = focus * Math.sin(ty); cfg.targetZ = focus * Math.cos(ty) * Math.cos(tx);
     };
-    aim(); holoAim = aim;
+    aim(); setHoloAim(aim);
     cfg.targetDiam = diam;                // frame height at the focal plane; the globe is 2 units across
     cfg.fovy = num('fov', 14) * D2R;
     cfg.depthiness = num('depth', 0.7);                // gentle depth keeps the whole globe inside the display's sharp range
@@ -966,10 +410,10 @@ if (HOLO) {
         // if the browser didn't open the display window fullscreen by itself, one click on it does (the library wants a double click)
         setTimeout(() => { const c = cfg.lkgCanvas; if (c && !c._one) { c._one = true; c.addEventListener('click', () => { if (!c.ownerDocument.fullscreenElement) c.requestFullscreen().catch(() => {}); }); } }, 300);
         if (!mirror && !q.has('nomirror')) {
-          mirror = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+          setMirror(new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }));
           mirror.setPixelRatio(DPR); mirror.toneMapping = renderer.toneMapping;
           mirror.domElement.id = 'mirror'; renderer.domElement.after(mirror.domElement);
-          mirrorCam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 6000);
+          setMirrorCam(new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 6000));
           mirrorCam.position.set(0, 0, HOLO_DIST); mirrorCam.lookAt(0, 0, 0); mirrorCam.updateMatrixWorld(true);
         }
         if (mirror) { mirror.setSize(innerWidth, innerHeight); mirror.domElement.style.display = 'block'; }
@@ -1066,7 +510,7 @@ function applyLive(L) {
     build();
     olds().forEach((o, i) => { if (o) o.visible = vis[i]; });
   };
-  auroraKp = L.kp[L.kp.length - 1][1];
+  setAuroraKp(L.kp[L.kp.length - 1][1]);
   swap('quakes', () => [quakePts], () => buildQuakes(L.quakes));
   swap('aurora', () => [aurora, curtains], () => buildAurora(L.aurora));
   swap('events', () => [evPts], () => buildEvents(L.events));
