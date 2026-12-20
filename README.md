@@ -77,6 +77,15 @@ This repository publishes itself that way: every change to `web/` on `main` is d
 
 If the page is embedded somewhere that blocks outside requests, it shows the shipped snapshot and says so.
 
+## Checks
+
+Every pull request, and every publish of the hosted site, runs `.github/workflows/checks.yml`: the server's unit tests on Linux, Windows and macOS, and a headless Chromium run that loads the page in its three modes and fails on any script or shader error. A change that fails is not published. To run them yourself:
+
+```
+python3 -m unittest discover -s tests -v
+npm install --no-save playwright && npx playwright install chromium && node tests/smoke.cjs
+```
+
 ## Using it
 
 Each side of the screen shows one information card at a time and moves on every few seconds. Hover to pause, use the small pips to jump, or press **All** to see every card. **Replay 24 h** rewinds a day and plays it back up to the present, and the speed buttons set how fast. Time never runs ahead of now, because earthquakes, weather and events cannot be predicted. **Layers** in the control bar chooses what is drawn on the globe.
