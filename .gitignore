@@ -1,0 +1,3 @@
+tests/.cache-test/
+node_modules/
+test-results/

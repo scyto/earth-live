@@ -9,7 +9,7 @@ Standard library only, so it runs on any Python 3.8+ with nothing to install.
 Fresh copies are kept in server/cache/ and served in place of the snapshot files that ship in web/data.
 If a feed fails, the last good copy stays in use and /api/status says what went wrong.
 """
-import argparse, json, os, socket, ssl, sys, threading, time, traceback, urllib.error, urllib.request
+import argparse, json, math, os, socket, ssl, sys, threading, time, traceback, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -39,12 +39,20 @@ def log(*a):
 
 
 # ---------------------------------------------------------------- turning raw feeds into the page's live.json
+def rnd(x, n=0):
+    """Round half up, exactly as the page's own converter does (JavaScript's Math.round), so server and page give the same numbers.
+    Python's round() goes to the nearest even digit: it turned magnitude 4.25 into 4.2 where the page showed 4.3."""
+    f = 10 ** n
+    v = math.floor(x * f + 0.5) / f
+    return int(v) if n == 0 else v
+
+
 def conv_quakes(q):
     out = []
     for f in q['features']:
         p = f['properties']; lon, lat, dep = f['geometry']['coordinates']
         if p['mag'] is None: continue
-        out.append([round(lon, 3), round(lat, 3), round(dep or 0, 1), round(p['mag'], 1), p['time'], p['place'] or '', p.get('alert') or '', p.get('tsunami') or 0, f.get('id'), 1 if ',shakemap,' in (p.get('types') or '') else 0])
+        out.append([rnd(lon, 3), rnd(lat, 3), rnd(dep or 0, 1), rnd(p['mag'], 1), p['time'], p['place'] or '', p.get('alert') or '', p.get('tsunami') or 0, f.get('id'), 1 if ',shakemap,' in (p.get('types') or '') else 0])
     out.sort(key=lambda x: -x[4])
     return out, q.get('metadata', {}).get('generated')
 
@@ -68,7 +76,7 @@ def conv_kp(kp):
 def conv_wind(w):
     w = w[0] if isinstance(w, list) else w
     speed = w.get('proton_speed', w.get('WindSpeed'))
-    return {'proton_speed': int(round(float(speed))), 'time_tag': w.get('time_tag', w.get('TimeStamp', ''))}
+    return {'proton_speed': rnd(float(speed)), 'time_tag': w.get('time_tag', w.get('TimeStamp', ''))}
 
 
 def conv_events(g):
@@ -77,7 +85,7 @@ def conv_events(g):
         p = f['properties']; geo = f['geometry']
         if geo['type'] != 'Point' or p['eventtype'] == 'EQ': continue
         lon, lat = geo['coordinates'][:2]
-        ev.append([p['eventtype'], p.get('name', ''), p.get('alertlevel', ''), round(lon, 3), round(lat, 3), p.get('fromdate', ''), p.get('todate', '')])
+        ev.append([p['eventtype'], p.get('name', ''), p.get('alertlevel', ''), rnd(lon, 3), rnd(lat, 3), p.get('fromdate', ''), p.get('todate', '')])
     return ev
 
 
@@ -96,7 +104,7 @@ class Store:
         os.makedirs(cache, exist_ok=True)
         self.lock = threading.Lock()
         self.status = {n: {'ok': None, 'at': None, 'error': None, 'every_s': FEEDS[n][1]} for n in FEEDS}
-        with open(os.path.join(web, 'data', 'live.json')) as f: self.base = json.load(f)   # the snapshot that ships with the app
+        with open(os.path.join(web, 'data', 'live.json'), encoding='utf-8') as f: self.base = json.load(f)   # the snapshot that ships with the app
         self.parts = {}
         for n in FEEDS:                                    # pick up what an earlier run left in the cache
             p = self.raw_path(n)
@@ -138,7 +146,7 @@ class Store:
             if times: out['fetched'] = max(times)
             out['server'] = {'feeds': {n: {k: s.get(k) for k in ('at', 'ok', 'kind', 'http', 'error', 'tried', 'fails')} for n, s in self.status.items()}}
             tmp = os.path.join(self.cache, 'live.json.tmp')
-            with open(tmp, 'w') as f: json.dump(out, f, separators=(',', ':'))
+            with open(tmp, 'w', encoding='utf-8') as f: json.dump(out, f, separators=(',', ':'))
             os.replace(tmp, os.path.join(self.cache, 'live.json'))
 
     def fetch(self, n):
@@ -211,6 +219,14 @@ def make_handler(store):
     LIVE = {'/data/live.json': 'live.json', '/data/active.txt': 'active.txt'}
 
     class Handler(SimpleHTTPRequestHandler):
+        # Fixed types for the page's own files. Left to the system, Windows can serve .js as text/plain
+        # (it reads the registry), and browsers then refuse to run the page's scripts.
+        extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
+                          '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
+                          '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.txt': 'text/plain; charset=utf-8',
+                          '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml',
+                          '.wasm': 'application/wasm'}
+
         def __init__(self, *a, **k):
             super().__init__(*a, directory=store.web, **k)
 
@@ -238,7 +254,7 @@ def make_handler(store):
                 if os.path.exists(p):
                     with open(p, 'rb') as f: body = f.read()
                     return self.send_bytes(body, 'application/json' if p.endswith('.json') else 'text/plain; charset=utf-8')
-            return super().do_GET()
+            return super().do_HEAD() if self.command == 'HEAD' else super().do_GET()   # HEAD gets headers only
 
         do_HEAD = do_GET
 
@@ -256,6 +272,11 @@ def main():
     ap.add_argument('--offline', action='store_true', help='serve only; fetch nothing')
     a = ap.parse_args()
     global DEBUG; DEBUG = a.debug
+    for st in (sys.stdout, sys.stderr):   # a console that cannot show a character (older Windows terminals) must not stop the server
+        try: st.reconfigure(errors='replace')
+        except Exception: pass
+    if not os.path.isfile(os.path.join(a.web, 'index.html')):
+        sys.exit(f'Cannot find the page: {os.path.abspath(a.web)} has no index.html. Run this from a full copy of the repository, or pass --web <folder>.')
     store = Store(os.path.abspath(a.web), os.path.abspath(a.cache))
     if a.once:
         for n in FEEDS: store.fetch(n)
@@ -263,7 +284,10 @@ def main():
         return 0 if all(s['ok'] for s in store.status.values()) else 1
     if not a.offline:
         threading.Thread(target=refresher, args=(store,), daemon=True).start()
-    srv = ThreadingHTTPServer((a.bind, a.port), make_handler(store))
+    try:
+        srv = ThreadingHTTPServer((a.bind, a.port), make_handler(store))
+    except OSError as e:
+        sys.exit(f'Cannot listen on {a.bind}:{a.port} ({e}). Something else may be using that port; try --port 8080.')
     log('Earth, live at http://%s:%d  (feed status: /api/status)' % ('localhost' if a.bind in ('127.0.0.1', '0.0.0.0') else a.bind, a.port))
     try:
         srv.serve_forever()

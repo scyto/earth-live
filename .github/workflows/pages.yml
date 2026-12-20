@@ -5,7 +5,7 @@ name: Publish to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['web/**', '.github/workflows/pages.yml']
+    paths: ['web/**', '.github/workflows/pages.yml', '.github/workflows/checks.yml']
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
   deploy:
+    needs: checks   # a change that fails the checks is not published
     runs-on: ubuntu-latest
     environment:
       name: github-pages
