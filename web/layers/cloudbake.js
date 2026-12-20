@@ -39,7 +39,9 @@ function pixelsPerTexel(renderer, cam, globe, width) {
 export function bakeClouds(renderer, now, cam, globe) {
   const img = T.cloud.image;
   let b = made.get(renderer);
-  let use = MODE !== '0' && U.wOn.value > 0.5 && !!img;
+  // The one-channel texture needs WebGL 2. On the rare browser that only has WebGL 1 the clouds are traced per pixel as before.
+  const gl2 = typeof WebGL2RenderingContext !== 'undefined' && renderer.getContext() instanceof WebGL2RenderingContext;
+  let use = MODE !== '0' && gl2 && U.wOn.value > 0.5 && !!img;
   if (use && cam) { const ppt = pixelsPerTexel(renderer, cam, globe, img.width); use = ppt < 2 || (ppt < 2.4 && !!b && b.used); }   // a little slack so it does not flip back and forth at the boundary
   if (b) b.used = use;
   if (!use) { cloudU.value = T.cloud; bakedU.value = 0; return; }
