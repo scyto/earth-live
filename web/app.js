@@ -1391,7 +1391,23 @@ const optional = what => err => { console.warn(`[earth-live] ${what} did not loa
 
 // ---------------------------------------------------------------- loop
 const clock = new THREE.Clock(); let frame = 0, idleT = 0, hudAt = 0;
+// ?perf: an overlay with frame rate, script time, graphics card time and draw counts (see perf.js)
+let perf = null;
+if (QS.has('perf')) import('./perf.js').then(m => { perf = m.startPerf(renderer); }).catch(err => console.warn('[earth-live] perf overlay did not load: ' + err.message));
+// Which version is running: the publish workflow writes version.json; a plain copy of the files has none and shows nothing.
+// A page left open (a kiosk, a wall screen) checks every 10 minutes and says when a newer version has been published.
+(async () => {
+  const get = async () => { const r = await fetch('version.json', { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  try {
+    const v = await get(), el = $('ver'); if (!v.sha) return;
+    const a = document.createElement('a'); a.href = `https://github.com/scyto/earth-live/commit/${encodeURIComponent(v.sha)}`; a.target = '_blank'; a.rel = 'noopener';
+    a.textContent = v.sha.slice(0, 7); a.title = v.date ? 'Published ' + v.date : '';
+    el.append(' · Version ', a);
+    setInterval(async () => { try { const n = await get(); if (n.sha && n.sha !== v.sha && !el.dataset.newer) { el.dataset.newer = 1; el.append(' (a newer version is published: reload to get it)'); } } catch (e) {} }, 600000);
+  } catch (e) {}
+})();
 renderer.setAnimationLoop(() => {
+  if (perf) perf.begin();
   const dt = Math.min(clock.getDelta(), 0.1), now = performance.now();
   if (milky && mwU.gain.value < MW_GAIN) mwU.gain.value = Math.min(MW_GAIN, mwU.gain.value + dt*0.5);   // fades in once its picture has arrived
   const linked = DISPLAY && now - linkAt < 3000;   // a console page is driving this display
@@ -1478,4 +1494,5 @@ renderer.setAnimationLoop(() => {
     mirror.toneMappingExposure = 1; mirror.render(scene, mirrorCam);
     satU.squash.value = sq; satU.sdim.value = sd;
   }   // post-processing can't run inside an XR session
+  if (perf) perf.end();
 });
