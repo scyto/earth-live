@@ -1,50 +1,27 @@
 """Checks for the local data server. Standard library only:  python -m unittest discover -s tests -v"""
-import importlib.util, json, os, socket, subprocess, sys, time, unittest, urllib.request
+import importlib.util, json, os, socket, subprocess, sys, time, unittest, urllib.error, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location('earth_server', os.path.join(ROOT, 'server', 'earth_server.py'))
 es = importlib.util.module_from_spec(spec); spec.loader.exec_module(es)
 
 
-class Converters(unittest.TestCase):
-    def test_rounds_like_the_page(self):
-        # the page uses JavaScript's Math.round (half up); these are the cases where Python's round() differed
-        self.assertEqual(es.rnd(4.25, 1), 4.3)
-        self.assertEqual(es.rnd(6.85, 1), 6.9)
-        self.assertEqual(es.rnd(298.5), 299)
-        self.assertEqual(es.rnd(-2.5), -2)
-        self.assertIsInstance(es.rnd(298.5), int)
+class Checks(unittest.TestCase):
+    """The server no longer converts feeds (the page does, see tests/test_feeds.mjs). It only refuses replies that are not the feed."""
+    def test_shape_checks(self):
+        self.assertTrue(es.SHAPE['quakes']({'features': []}))
+        self.assertTrue(es.SHAPE['kp']([['time_tag', 'Kp']]))
+        self.assertFalse(es.SHAPE['kp']([]))
+        with self.assertRaises(Exception): es.SHAPE['quakes']({'error': 'rate limited'})
+        with self.assertRaises(Exception): es.SHAPE['aurora']({'coordinates': []})
+        self.assertTrue(es.SHAPE['wind']([{'proton_speed': 412, 'time_tag': 't'}]))
+        self.assertTrue(es.SHAPE['wind']({'WindSpeed': '398', 'TimeStamp': 't'}))
+        for bad in ({'error': 'temporarily unavailable'}, [], [{'proton_speed': 'n/a'}], {'WindSpeed': None}):
+            with self.assertRaises(Exception): es.SHAPE['wind'](bad)
 
-    def test_quakes(self):
-        raw = {'metadata': {'generated': 1700000000000}, 'features': [
-            {'id': 'us1', 'properties': {'mag': 4.25, 'time': 2, 'place': 'A', 'alert': None, 'tsunami': 0, 'types': ',origin,shakemap,'}, 'geometry': {'coordinates': [10.12345, -20.5, 33.33]}},
-            {'id': 'us2', 'properties': {'mag': None, 'time': 3, 'place': 'no magnitude', 'types': ''}, 'geometry': {'coordinates': [0, 0, 0]}},
-            {'id': 'us3', 'properties': {'mag': 6.85, 'time': 5, 'place': None, 'alert': 'red', 'tsunami': 1, 'types': ',origin,'}, 'geometry': {'coordinates': [1, 2, None]}}]}
-        rows, gen = es.conv_quakes(raw)
-        self.assertEqual(gen, 1700000000000)
-        self.assertEqual(rows, [[1, 2, 0, 6.9, 5, '', 'red', 1, 'us3', 0], [10.123, -20.5, 33.3, 4.3, 2, 'A', '', 0, 'us1', 1]])
-
-    def test_kp_both_shapes(self):
-        old = [['time_tag', 'Kp', 'x'], ['t1', '2.33', ''], ['t2', '3.00', '']]
-        new = [{'time_tag': 't1', 'Kp': 2.33}, {'time_tag': 't2', 'Kp': 3}]
-        self.assertEqual(es.conv_kp(old), [['t1', 2.33], ['t2', 3.0]])
-        self.assertEqual(es.conv_kp(new), [['t1', 2.33], ['t2', 3.0]])
-
-    def test_wind_both_shapes(self):
-        self.assertEqual(es.conv_wind([{'proton_speed': '298.5', 'time_tag': 't'}]), {'proton_speed': 299, 'time_tag': 't'})
-        self.assertEqual(es.conv_wind({'WindSpeed': '412', 'TimeStamp': 't'}), {'proton_speed': 412, 'time_tag': 't'})
-
-    def test_events_skip_quakes_and_areas(self):
-        g = {'features': [
-            {'properties': {'eventtype': 'TC', 'name': 'Storm', 'alertlevel': 'Orange', 'fromdate': 'a', 'todate': 'b'}, 'geometry': {'type': 'Point', 'coordinates': [1.23456, 2]}},
-            {'properties': {'eventtype': 'EQ', 'name': 'quake'}, 'geometry': {'type': 'Point', 'coordinates': [0, 0]}},
-            {'properties': {'eventtype': 'FL', 'name': 'area'}, 'geometry': {'type': 'Polygon', 'coordinates': []}}]}
-        self.assertEqual(es.conv_events(g), [['TC', 'Storm', 'Orange', 1.235, 2, 'a', 'b']])
-
-    def test_aurora_grid(self):
-        a = es.conv_aurora({'Observation Time': 'o', 'Forecast Time': 'f', 'coordinates': [[0, -90, 5], [359, 90, 7], [360, 0, 9]]})
-        self.assertEqual(len(a['grid']), 360 * 181)
-        self.assertEqual((a['grid'][0], a['grid'][180 * 360 + 359], sum(a['grid'])), (5, 7, 12))
+    def test_tle_check(self):
+        with open(os.path.join(ROOT, 'web', 'data', 'active.txt'), encoding='utf-8') as f: self.assertGreater(es.check_tle(f.read()), 1000)
+        with self.assertRaises(ValueError): es.check_tle('<html>rate limited</html>')
 
     def test_shipped_snapshot_is_valid(self):
         with open(os.path.join(ROOT, 'web', 'data', 'live.json'), encoding='utf-8') as f: live = json.load(f)
@@ -58,6 +35,11 @@ class Serving(unittest.TestCase):
     def setUpClass(cls):
         with socket.socket() as s: s.bind(('127.0.0.1', 0)); cls.port = s.getsockname()[1]
         cls.cache = os.path.join(ROOT, 'tests', '.cache-test')
+        os.makedirs(cls.cache, exist_ok=True)
+        for name in os.listdir(cls.cache): os.remove(os.path.join(cls.cache, name))
+        cls.kp = b'[["time_tag","Kp"],["2026-01-01 00:00:00","2.33"]]'      # a copy "left by an earlier run", byte for byte
+        with open(os.path.join(cls.cache, 'kp.json'), 'wb') as f: f.write(cls.kp)
+        with open(os.path.join(cls.cache, 'quakes.json'), 'wb') as f: f.write(b'<html>not the feed</html>')
         cls.proc = subprocess.Popen([sys.executable, os.path.join(ROOT, 'server', 'earth_server.py'), '--offline', '--port', str(cls.port), '--cache', cls.cache],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
@@ -78,7 +60,7 @@ class Serving(unittest.TestCase):
     def test_content_types(self):
         # a browser refuses to run a module script that is not served as JavaScript (Windows can report .js as text/plain)
         for path, want in (('/', 'text/html'), ('/app.js', 'text/javascript'), ('/sat-worker.js', 'text/javascript'),
-                           ('/lib/three.module.min.js', 'text/javascript'), ('/data/live.json', 'application/json'),
+                           ('/lib/three.module.min.js', 'text/javascript'), ('/feeds.js', 'text/javascript'), ('/data/live.json', 'application/json'),
                            ('/tex/wind.png', 'image/png'), ('/tex/earth_day_4096.jpg', 'image/jpeg'), ('/data/active.txt', 'text/plain')):
             status, ctype, body = self.get(path)
             self.assertEqual(status, 200, path); self.assertTrue(ctype.startswith(want), '%s served as %s' % (path, ctype)); self.assertTrue(body, path)
@@ -87,12 +69,23 @@ class Serving(unittest.TestCase):
         status, ctype, body = self.get('/api/status')
         self.assertEqual(set(json.loads(body)['feeds']), set(es.FEEDS))
 
-    def test_version_stub(self):
-        status, ctype, body = self.get('/version.json')   # a local copy has no stamp: an empty object, not a 404
-        self.assertEqual((status, json.loads(body)), (200, {}))
+    def test_version_marks_the_server(self):
+        status, ctype, body = self.get('/version.json')   # how the page knows a data server is here; no stamp on a local copy
+        self.assertEqual((status, json.loads(body)), (200, {'server': 1}))
+
+    def test_feed_is_served_exactly_as_it_arrived(self):
+        with urllib.request.urlopen(self.url('/feeds/kp'), timeout=10) as r:
+            self.assertEqual(r.read(), self.kp); self.assertTrue(r.headers.get('X-Feed-Fetched'))
+        feeds = json.loads(self.get('/api/status')[2])['feeds']
+        self.assertTrue(feeds['kp']['ok']); self.assertTrue(feeds['kp']['at'])
+
+    def test_feed_without_a_good_copy_is_404(self):
+        for name in ('aurora', 'quakes', 'nonsense'):      # never fetched; cached copy was not the feed; no such feed
+            with self.assertRaises(urllib.error.HTTPError) as e: urllib.request.urlopen(self.url('/feeds/' + name), timeout=10)
+            self.assertEqual(e.exception.code, 404, name)
 
     def test_head_has_no_body(self):
-        for path in ('/app.js', '/api/status', '/data/live.json'):
+        for path in ('/app.js', '/api/status', '/data/live.json', '/feeds/kp'):
             status, _, body = self.get(path, 'HEAD')
             self.assertEqual((status, body), (200, b''), path)
 

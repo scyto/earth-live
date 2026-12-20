@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FEEDS as DIRECT } from './feeds.js';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -1276,50 +1277,15 @@ function stampLive() {
     $('qSrc').textContent = `USGS, magnitude 2.5 and up · snapshot ${ago(Date.now() - snap)}`;
   }
 }
-let down = false;
-async function pollLive() {
-  try {
-    const r = await fetch('data/live.json', { cache: 'no-store' }); if (!r.ok) return;
-    const L = await r.json();
-    if (L.fetched !== live.fetched) applyLive(L); else { live.server = L.server; stampLive(); }
-    if (down) { down = false; console.info('[earth-live] data server is back'); }
-  } catch (err) {   // server stopped or asleep: keep what we have, say so once
-    if (!down) { down = true; console.warn('[earth-live] data server not answering, keeping the last data:', err.message); $('snap').textContent = 'Data server not answering, showing the last data received'; }
-  }
-}
-// ---------------------------------------------------------------- live data fetched by the page itself
-// Without the local data server (any static host, or a plain file server) the page fetches the public feeds
-// directly; every one of them allows requests from a web page. The last good copy of each feed is kept in the
-// browser's own storage (Cache Storage), so a reload or a source being down still shows the newest data seen.
+// ---------------------------------------------------------------- live data: one converter, several places to get a feed from
+// Every feed is converted here and nowhere else. A feed's raw body comes from the first of these that has it:
+//   1. the local data server (/feeds/<name>), when the page is served by it: it fetches on a timer and keeps the last good copy
+//   2. the public source itself; every one of them allows requests from a web page
+//   3. the copy this browser saved last time (Cache Storage), so a reload or a source being down still shows the newest data seen
+//   4. the snapshot that ships with the page (data/live.json)
 // window.earthFeeds shows the state of every feed.
-const r3 = x => Math.round(x * 1000) / 1000;
-const DIRECT = {
-  quakes: { url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson', every: 60,
-    conv: d => ({ quakes: d.features.filter(f => f.properties.mag != null).map(f => { const p = f.properties, [lon, lat, dep] = f.geometry.coordinates;
-      return [r3(lon), r3(lat), Math.round((dep || 0) * 10) / 10, Math.round(p.mag * 10) / 10, p.time, p.place || '', p.alert || '', p.tsunami || 0, f.id, (p.types || '').includes(',shakemap,') ? 1 : 0]; }).sort((a, b) => b[4] - a[4]),
-      quakesFetched: d.metadata && d.metadata.generated }) },
-  aurora: { url: 'https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', every: 300,
-    conv: d => { const grid = new Array(360 * 181).fill(0);
-      for (const [lon, lat, v] of d.coordinates) if (lon >= 0 && lon < 360 && lat >= -90 && lat <= 90) grid[(lat + 90) * 360 + lon] = v;
-      return { aurora: { obs: d['Observation Time'], fc: d['Forecast Time'], grid } }; } },
-  kp: { url: 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json', every: 600,
-    conv: d => { let rows;
-      if (Array.isArray(d[0])) { const ti = d[0].indexOf('time_tag'), ki = d[0].indexOf('Kp'); rows = d.slice(1).map(r => [r[ti], +r[ki]]); }
-      else rows = d.map(k => [k.time_tag, +k.Kp]);
-      if (!rows.length || rows.some(r => !isFinite(r[1]))) throw new Error('no Kp values');
-      return { kp: rows.slice(-16) }; } },
-  wind: { url: 'https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json', every: 120,
-    conv: d => { const w = Array.isArray(d) ? d[0] : d, v = +(w.proton_speed ?? w.WindSpeed); if (!isFinite(v)) throw new Error('no wind speed');
-      return { wind: { proton_speed: Math.round(v), time_tag: w.time_tag || w.TimeStamp || '' } }; } },
-  gdacs: { url: 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', every: 900,
-    conv: d => ({ events: d.features.filter(f => f.geometry.type === 'Point' && f.properties.eventtype !== 'EQ').map(f => { const p = f.properties, [lon, lat] = f.geometry.coordinates;
-      return [p.eventtype, p.name || '', p.alertlevel || '', r3(lon), r3(lat), p.fromdate || '', p.todate || '']; }) }) },
-  // CelesTrak asks for no more than one fetch of a group every two hours; new orbits are used from the next reload
-  tle: { url: 'https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle', every: 4 * 3600, text: true,
-    conv: t => { const l = t.split(/\r?\n/); let n = 0; for (let i = 1; i < l.length - 1; i++) if (l[i].startsWith('1 ') && l[i + 1].startsWith('2 ')) n++;
-      if (n < 1000) throw new Error(`only ${n} satellites in the reply`); return { tleText: t }; } },
-};
 const feedState = {}; window.earthFeeds = feedState;
+const srv = { on: false, down: false, due: 0, feeds: {} };   // the local data server, when this page is served by one
 const feedStore = { c: null,
   async open() { try { this.c = this.c || await caches.open('earth-live-feeds-v1'); } catch (e) { this.c = null; } return this.c; },
   async get(n) { const c = await this.open(); if (!c) return null; const r = await c.match('/__feed/' + n); if (!r) return null;
@@ -1328,22 +1294,25 @@ const feedStore = { c: null,
 function directMerge(part) {   // fold one converted feed into what is shown
   const feeds = {}; for (const n in feedState) { const f = feedState[n]; feeds[n] = { at: f.at, ok: f.ok, kind: f.kind, http: f.http, error: f.error, tried: f.tried, fails: f.fails }; }
   const times = Object.values(feedState).map(f => f.at).filter(Boolean).sort();
-  const L = { ...live, ...(part || {}), server: { direct: true, feeds } };
+  const L = { ...live, ...(part || {}), server: { direct: !(srv.on && !srv.down), feeds } };
   delete L.tleText;
   if (times.length) L.fetched = times[times.length - 1];
   if (part && Object.keys(part).some(k => k !== 'tleText')) applyLive(L); else { live = L; stampLive(); }
 }
-async function directFetch(n) {
+// Fetch one feed and show it. via: the data server's status entry for this feed when its copy is being used, else the source is asked.
+async function directFetch(n, via) {
   const F = DIRECT[n], st = feedState[n], t0 = performance.now();
   let http = null, stage = 'connect', raw = '';
   try {
     const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 60000);
-    const r = await fetch(F.url, { signal: ctl.signal }); http = r.status;
+    const r = await fetch(via ? 'feeds/' + n : F.url, { signal: ctl.signal, cache: via ? 'no-store' : 'default' }); http = r.status;
     if (!r.ok) { clearTimeout(to); throw Object.assign(new Error(`HTTP ${r.status} ${r.statusText}`), { kind: 'http' }); }
     stage = 'read'; raw = await r.text(); clearTimeout(to);
     stage = 'parse'; const part = F.conv(F.text ? raw : JSON.parse(raw));
-    Object.assign(st, { ok: true, at: new Date().toISOString(), http, error: null, kind: null, fails: 0, ms: Math.round(performance.now() - t0) });
-    feedStore.put(n, raw, Date.now()).catch(() => {});
+    // from the server: keep its own account of the feed (when it arrived, and any trouble since) rather than ours
+    if (via) Object.assign(st, { ok: via.ok, at: via.at, http: via.http, error: via.error, kind: via.kind, tried: via.tried, fails: via.fails || 0, srvAt: via.at, ms: Math.round(performance.now() - t0) });
+    else Object.assign(st, { ok: true, at: new Date().toISOString(), http, error: null, kind: null, fails: 0, ms: Math.round(performance.now() - t0) });
+    feedStore.put(n, raw, via ? Date.parse(via.at) : Date.now()).catch(() => {});
     directMerge(part);
   } catch (err) {
     // a browser hides why a cross-site request failed (no network, DNS, blocked by the page's rules), so those all read "network"
@@ -1352,7 +1321,7 @@ async function directFetch(n) {
     Object.assign(st, { ok: false, kind, http, error, tried: new Date().toISOString(), fails: (st.fails || 0) + 1, ms: Math.round(performance.now() - t0) });
     directMerge(null);
   }
-  st.due = Date.now() + (st.ok ? F.every : Math.min(F.every, 300)) * 1000;   // retry a failed feed sooner
+  st.due = via && st.srvAt === via.at ? 0 : Date.now() + (st.ok ? F.every : Math.min(F.every, 300)) * 1000;   // retry a failed feed sooner; a server copy is taken as soon as it changes
 }
 async function startDirect() {
   if (!live.clouds_time) live.clouds_time = live.fetched;   // the cloud photo keeps its own time once "fetched" starts moving
@@ -1363,7 +1332,27 @@ async function startDirect() {
     try { const c = await feedStore.get(n); if (c && c.at > shipped) { feedState[n].at = new Date(c.at).toISOString(); feedState[n].ok = true; feedState[n].due = c.at + DIRECT[n].every * 1000; directMerge(DIRECT[n].conv(c.body)); } } catch (e) {}
   }
   if (tleAt) Object.assign(feedState.tle, { at: new Date(tleAt).toISOString(), ok: true, due: tleAt + DIRECT.tle.every * 1000 });
-  const tick = () => { for (const n in DIRECT) { const st = feedState[n]; if (!st.busy && Date.now() >= st.due) { st.busy = true; directFetch(n).finally(() => { st.busy = false; }); } } };
+  const go = (n, via) => { const st = feedState[n]; st.busy = true; directFetch(n, via).finally(() => { st.busy = false; }); };
+  const tick = async () => {
+    if (srv.on && Date.now() >= srv.due) {   // ask the data server what it has
+      srv.due = Date.now() + 30000;
+      try {
+        const r = await fetch('api/status', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
+        srv.feeds = (await r.json()).feeds;
+        if (srv.down) { srv.down = false; console.info('[earth-live] data server is back'); }
+      } catch (err) {   // stopped or asleep: the page asks the sources itself until it answers again
+        if (!srv.down) { srv.down = true; console.warn('[earth-live] data server not answering, asking the sources directly: ' + err.message); }
+      }
+    }
+    for (const n in DIRECT) {
+      const st = feedState[n], s = srv.on && !srv.down && srv.feeds[n]; if (st.busy) continue;
+      if (s && s.at) {   // the server has a copy: take it when it is newer than what is shown, and mirror the server's account of the feed
+        if (n === 'tle') Object.assign(st, { ok: s.ok, at: s.at, http: s.http, error: s.error, kind: s.kind, tried: s.tried, fails: s.fails || 0 });   // orbits are read at start-up
+        else if (s.at !== st.srvAt) { if (Date.now() >= st.due) go(n, s); }
+        else if (s.ok !== st.ok || s.tried !== st.tried) { Object.assign(st, { ok: s.ok, http: s.http, error: s.error, kind: s.kind, tried: s.tried, fails: s.fails || 0 }); directMerge(null); }
+      } else if (Date.now() >= st.due) go(n);   // no server, or it has no copy of this feed: ask the source
+    }
+  };
   tick(); setInterval(tick, 5000);
 }
 const optional = what => err => { console.warn(`[earth-live] ${what} did not load (${err.message}); carrying on without`); return null; };
@@ -1372,12 +1361,12 @@ const optional = what => err => { console.warn(`[earth-live] ${what} did not loa
     let [L, stars, lines, tle] = await Promise.all([getFile('data/live.json', 'json'), getFile('data/stars.json', 'json').catch(optional('stars')), getFile('data/constellations.json', 'json').catch(optional('constellation lines')), getFile('data/active.txt', 'text'), texReady]);
     if (stars) buildStars(stars, lines || []);
     applyLive(L);
-    if (!L.server) {   // no data server: use the orbits this browser saved last time, if any
+    try { const r = await fetch('version.json', { cache: 'no-store' }); srv.on = r.ok && !!(await r.json()).server; } catch (e) {}   // the data server marks itself here
+    if (!srv.on) {   // no data server: use the orbits this browser saved last time, if any
       try { const c = await feedStore.get('tle'); if (c && c.at > Date.parse(L.fetched)) { tle = c.body; tleAt = c.at; } } catch (e) {}
     }
     worker.postMessage({ tle });
-    if (L.server) setInterval(pollLive, 60000);   // the local data server keeps live.json fresh
-    else await startDirect();   // no data server: the page fetches the feeds itself
+    await startDirect();   // feeds from the data server when there is one, otherwise straight from the sources
     // when the cloud picture and winds were built (the publish workflow rebuilds them every few hours); optional
     try { const r = await fetch('data/weather.json', { cache: 'no-store' }); if (r.ok) weather = await r.json(); } catch (e) {}
     if (weather.wind_gfs || L.wind_gfs) {
