@@ -253,9 +253,9 @@ const earthMat = new THREE.ShaderMaterial({
 // 16 NASA Blue Marble tiles (512 px each, up to about 500 m per pixel) that cover what is on screen, paints them into
 // one 2048 px texture and blends it over the base map. Nothing is fetched at the normal view or while time runs fast.
 const DET = { key: '', want: '', wantAt: 0, loading: '', gen: 0, fade: 0, target: 0, off: 0, last: 0, warned: false, cache: new Map() };
-const DET_W = 8, DET_H = 5;   // the patch is at most 8 by 5 tiles: wide, like the screen
-const detMake = () => { const c = document.createElement('canvas'); c.width = DET_W * 512; c.height = DET_H * 512; const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return { ctx: c.getContext('2d'), tex: t }; };   // mipmapped, so a patch sharper than the screen does not shimmer
+const DET_W = renderer.capabilities.maxTextureSize >= 8192 ? 10 : 8, DET_H = 6;   // the patch is at most 10 by 6 tiles: wide, like the screen
+const detMake = () => { const c = document.createElement('canvas'); c.width = c.height = 512; const t = new THREE.CanvasTexture(c);   // resized to fit each patch, so only what is used is sent to the GPU
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return { cv: c, ctx: c.getContext('2d'), tex: t }; };   // mipmapped, so a patch sharper than the screen does not shimmer
 const detDay = detMake(), detNight = detMake();
 Object.assign(earthMat.uniforms, { det: { value: detDay.tex }, detN: { value: detNight.tex }, detRect: { value: new THREE.Vector4(0, 0, 1, 1) }, detOn: { value: 0 }, detK: { value: new THREE.Vector2(1, 1) }, detSets: { value: new THREE.Vector2(0, 0) } });
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/';
@@ -290,11 +290,18 @@ function updateDetail(now) {
   const cam = eyeCam(), p = spin.worldToLocal(_dv.copy(cam.position)), d = p.length(), half = Math.tan(cam.fov * D2R / 2);
   const degPx = (d - 1) * 2 * half / (innerHeight * DPR) / D2R;                      // degrees of ground per real screen pixel, straight down
   const lat = Math.asin(p.y / d) / D2R, lon = Math.atan2(-p.z, p.x) / D2R;
-  const hor = Math.acos(1 / d), vV = Math.min(hor, (d - 1) * half), vH = Math.min(hor, (d - 1) * half * cam.aspect);   // how far up and sideways the ground on screen reaches
-  const needLat = 2 * vV / D2R, needLon = 2 * vH / D2R / Math.max(0.3, Math.cos(lat * D2R));
-  // Take the sharpest level the screen can show (allowing a little extra) for which a patch of at most 8 by 5 tiles covers the view.
-  let z = Math.min(7, Math.floor(Math.log2(0.5625 * 1.7 / degPx))), nc = 0, nr = 0, span = 0;
-  for (; z >= 4; z--) { span = 288 / 2 ** z; nc = Math.max(2, Math.ceil(needLon / span + 0.5)); nr = Math.max(2, Math.ceil(needLat / span + 0.5)); if (nc <= DET_W && nr <= DET_H) break; }
+  // How far up and sideways the ground on screen reaches, as an angle at the Earth's centre: the ray through the edge of the
+  // window is followed to where it meets the globe. Ground more than 40 degrees away is seen too slanted for extra detail to show.
+  const reach = t => { const th = Math.atan(t), s = d * Math.sin(th); return Math.min(0.7, s >= 1 ? Math.acos(1 / d) : Math.asin(s) - th); };
+  const vV = reach(half), vH = reach(half * cam.aspect);
+  // 10% extra so the soft edge of the patch stays off screen; meridians close in away from the equator, so the far edge of the view sets the width
+  const needLat = 2.2 * vV / D2R, needLon = 2.2 * vH / D2R / Math.max(0.25, Math.cos(Math.min(1.4, Math.abs(lat) * D2R + vV * 0.6)));
+  // Take the sharpest level the screen can show (allowing a little extra) for which a patch of at most 10 by 6 tiles covers the view.
+  // One tile more than the bare width, because tiles sit on a fixed grid and the view is rarely centred on it.
+  const z0 = Math.min(7, Math.floor(Math.log2(0.5625 * 1.7 / degPx)));
+  let z = z0, nc = 0, nr = 0, span = 0;
+  for (; z >= 4; z--) { span = 288 / 2 ** z; nc = Math.max(2, Math.ceil(needLon / span) + 1); nr = Math.max(2, Math.ceil(needLat / span) + 1); if (nc <= DET_W && nr <= DET_H) break; }
+  if (z < 4 && z0 >= 4) { z = 4; span = 18; nc = Math.min(nc, DET_W); nr = Math.min(nr, DET_H); }   // near the poles no patch is wide enough: sharpen the middle of the view and let it fade out
   if (z < 4) { DET.target = 0; return; }   // levels 0 to 3 are no sharper than the base map
   const mu = p.normalize().transformDirection(spin.matrixWorld).dot(U.sun.value);   // > 0: the centre of the view is in daylight
   const day = mu > -0.25, night = mu < 0.25;                                          // fetch only the map that can be seen; both near the day/night line
@@ -308,8 +315,10 @@ function updateDetail(now) {
   const set = nightSet => { const jobs = []; for (let j = 0; j < nr; j++) for (let i = 0; i < nc; i++) jobs.push(detTile(detUrl(nightSet, z, r0 + j, (c0 + i) % cols), nightSet)); return Promise.all(jobs); };
   Promise.all([day ? set(false) : null, night ? set(true) : null]).then(([D, N]) => {
     if (gen !== DET.gen) return;   // the view moved on while these loaded
-    for (const [ims, t] of [[D, detDay], [N, detNight]]) if (ims) { ims.forEach((im, k) => t.ctx.drawImage(im, (k % nc) * 512, Math.floor(k / nc) * 512, 512, 512)); t.tex.needsUpdate = true; }
-    earthMat.uniforms.detRect.value.set(c0 * span / 360, 1 - (r0 + nr) * span / 180, nc * span / 360, nr * span / 180); earthMat.uniforms.detK.value.set(nc / DET_W, nr / DET_H);
+    for (const [ims, t] of [[D, detDay], [N, detNight]]) if (ims) {
+      if (t.cv.width !== nc * 512 || t.cv.height !== nr * 512) { t.tex.dispose(); t.cv.width = nc * 512; t.cv.height = nr * 512; }   // a new size needs a new GPU texture
+      ims.forEach((im, k) => t.ctx.drawImage(im, (k % nc) * 512, Math.floor(k / nc) * 512, 512, 512)); t.tex.needsUpdate = true; }
+    earthMat.uniforms.detRect.value.set(c0 * span / 360, 1 - (r0 + nr) * span / 180, nc * span / 360, nr * span / 180);
     earthMat.uniforms.detSets.value.set(D ? 1 : 0, N ? 1 : 0);
     DET.key = key; DET.target = 1;
   }).catch(err => {
