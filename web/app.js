@@ -196,7 +196,7 @@ const optional = what => err => { console.warn(`[earth-live] ${what} did not loa
       try { const c = await feedStore.get('tle'); if (c && c.at > Date.parse(L.tleFetched || L.fetched)) { saved = c.body; tleAt = c.at; } } catch (e) {}   // tleFetched: the shipped orbit file's own time
     }
     // The stars are built before the satellites, as they always were: layers centred on the globe are drawn in the order they were made.
-    sky.then(() => saved || orbits).then(tle => worker.postMessage({ tle }))
+    sky.catch(err => console.warn('[earth-live] the stars could not be drawn: ' + err.message)).then(() => saved || orbits).then(tle => worker.postMessage({ tle }))
       .catch(err => { console.warn(`[earth-live] satellite orbits did not load (${err.message}); carrying on without`); $('satN').innerHTML = '--<small>orbits did not load</small>'; });
     await startDirect();   // feeds from the data server when there is one, otherwise straight from the sources
     await wx;
