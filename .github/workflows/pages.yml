@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths: ['web/**', '.github/workflows/pages.yml', '.github/workflows/checks.yml']
+  schedule:
+    - cron: '23 */3 * * *'   # every 3 hours: rebuild the cloud picture and winds, then publish
   workflow_dispatch:
 
 permissions:
@@ -30,6 +32,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build fresh clouds and winds
+        # Needs NASA and NOAA to answer. If they do not, the files in the repository are published as they are.
+        continue-on-error: true
+        run: |
+          python -m pip install --quiet numpy pillow eccodes
+          python tools/build_weather.py web
       - name: Stamp the version
         run: printf '{"sha":"%s","date":"%s"}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%MZ)" > web/version.json
       - uses: actions/upload-pages-artifact@v3

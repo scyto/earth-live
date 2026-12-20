@@ -459,7 +459,7 @@ new THREE.TextureLoader().load('tex/milkyway_4096.jpg', t => {
   milky.renderOrder = -10; milky.frustumCulled = false; milky.visible = !!mwWant;
   starGroup.add(milky);
 }, undefined, () => console.warn('[earth-live] Milky Way picture tex/milkyway_4096.jpg did not load; the sky stays black behind the stars'));
-let constel = null, wxKey = '';
+let constel = null, wxKey = '', weather = {};
 
 // ---------------------------------------------------------------- satellites
 const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 } };
@@ -1378,7 +1378,9 @@ const optional = what => err => { console.warn(`[earth-live] ${what} did not loa
     worker.postMessage({ tle });
     if (L.server) setInterval(pollLive, 60000);   // the local data server keeps live.json fresh
     else await startDirect();   // no data server: the page fetches the feeds itself
-    if (L.wind_gfs) {
+    // when the cloud picture and winds were built (the publish workflow rebuilds them every few hours); optional
+    try { const r = await fetch('data/weather.json', { cache: 'no-store' }); if (r.ok) weather = await r.json(); } catch (e) {}
+    if (weather.wind_gfs || L.wind_gfs) {
       new THREE.TextureLoader().load('tex/wind.png', t => { t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.wrapS = THREE.RepeatWrapping; U.wind.value = t; U.hasWind.value = 1; });
       wxKey = '';
     }
@@ -1416,13 +1418,14 @@ renderer.setAnimationLoop(() => {
   if (!linked && (speed === 1 || sim > Date.now())) sim = Date.now();   // live is always the real clock, even if frames are slow
   U.time.value += dt;
   if (live) {
-    U.wT.value = (sim - Date.parse(live.clouds_time || live.fetched)) / 36e5;
+    U.wT.value = (sim - Date.parse(weather.clouds_time || live.clouds_time || live.fetched)) / 36e5;
     const mv = Math.max(-WMAX, Math.min(WMAX, U.wT.value)), key = mv.toFixed(1) + (Math.abs(U.wT.value) > WMAX);
-    if (key !== wxKey && live.wind_gfs) {   // say how far the clouds have been moved, and when the photo is too old to move honestly
+    if (key !== wxKey && (weather.wind_gfs || live.wind_gfs)) {   // say how far the clouds have been moved, and when the photo is too old to move honestly
       wxKey = key;
+      const cd = weather.clouds_days, days = cd && cd.length ? ` The photos were taken on the ${cd.length > 1 ? cd[0].slice(5) + ' to ' : ''}${cd[cd.length - 1].slice(5)} (UTC) satellite passes.` : '';
       const hrs = Math.abs(mv) < 0.05 ? 'not moved yet' : `moved ${Math.abs(mv).toFixed(1)} h ${mv > 0 ? 'forward' : 'back'}`;
       const old = Math.abs(U.wT.value) > WMAX ? ` The photos are ${Math.round(Math.abs(U.wT.value))} h from the shown time, so motion stops at ${WMAX} h.` : '';
-      $('wxFlag').textContent = `Simulated weather: the clouds are real satellite photos, ${hrs} along real NOAA GFS winds (${live.wind_gfs}).${old}`;
+      $('wxFlag').textContent = `Simulated weather: the clouds are real satellite photos, ${hrs} along real NOAA GFS winds (${weather.wind_gfs || live.wind_gfs}).${days}${old}`;
     }
   }
   if (HOLO) {

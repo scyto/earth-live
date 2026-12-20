@@ -67,7 +67,7 @@ The server needs only Python 3 (no packages). It serves the page and keeps the d
 
 When a source cannot be reached, the server prints what went wrong, with the HTTP status code where there is one, the kind of failure (`http`, `dns`, `timeout`, `tls`, `network`, or `content` when the reply was not the expected data), the URL, how many times in a row it has failed, and which data is being shown instead. The same details are in `/api/status`, in the browser console, and in the tooltip of the footer line, which names the feed and its code. Add `--debug` for a full Python traceback on every failure.
 
-The cloud photos and wind field are not refreshed yet (see the roadmap).
+The cloud picture and wind field are rebuilt for the hosted site every 3 hours (see below). A local copy keeps the ones it was cloned with until you run `python3 tools/build_weather.py web` (needs `pip install numpy pillow eccodes`).
 
 ### As a static site (no server)
 
@@ -76,6 +76,10 @@ The server is optional. `web/` is a self-contained static site: serve it from an
 This repository publishes itself that way: every change to `web/` on `main` is deployed to GitHub Pages by `.github/workflows/pages.yml`, at <https://scyto.github.io/earth-live/>. In a fork, switch it on once under Settings, Pages, Source: "GitHub Actions".
 
 If the page is embedded somewhere that blocks outside requests, it shows the shipped snapshot and says so.
+
+## Fresh clouds and winds
+
+Every 3 hours the publish workflow runs `tools/build_weather.py`, which fetches the newest three daily VIIRS (NOAA-20) mosaics from NASA GIBS and the newest GFS run from NOAA NOMADS, rebuilds `tex/clouds_live.jpg`, `tex/wind.png` and `data/weather.json`, and publishes the site with them. Nothing is committed back to the repository. If NASA or NOAA does not answer, that file is published as it was, and the on-screen note still says how old the cloud picture is.
 
 ## Version and performance
 
@@ -176,7 +180,7 @@ The data in `web/data` is a snapshot, used as the starting point and as the fall
 
 ## Roadmap
 
-1. Fresher cloud imagery with a 24-hour history, so clouds move through the whole replay, and refreshed winds
+1. A 24-hour history of cloud pictures, so clouds move through the whole replay (the picture and winds themselves are now rebuilt every 3 hours)
 2. Unattended kiosk mode
 3. Rain, snow and temperature layers
 
