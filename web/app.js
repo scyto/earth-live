@@ -258,18 +258,23 @@ const cloudMat = new THREE.ShaderMaterial({
 const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.005, 160, 80), cloudMat);
 spin.add(clouds);
 
-const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.05, 128, 64), new THREE.ShaderMaterial({
+// The visible glow of the real atmosphere is a thin line, about 100 km or 1.5 % of the radius. This shell is 2.5 %:
+// a little generous so it still reads from far away, but no thick white halo.
+const ATMO_R = 1.025, ATMO_EDGE = Math.sqrt(1 - 1 / (ATMO_R * ATMO_R));   // value of f where the line of sight grazes the surface
+const atmo = new THREE.Mesh(new THREE.SphereGeometry(ATMO_R, 128, 64), new THREE.ShaderMaterial({
   uniforms: { sun: U.sun, light: { value: 0 } }, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `varying vec3 vN, vP; void main(){ vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `uniform vec3 sun; uniform float light; varying vec3 vN, vP;
     void main(){
       vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
       float f = clamp(-dot(N, V), 0., 1.);
-      float g = pow(clamp(f/0.31, 0., 1.), 3.2)*(1. - smoothstep(0.31, 0.5, f));
+      float h = clamp(f/${ATMO_EDGE.toFixed(4)}, 0., 1.);                      // 0 at the top of the atmosphere, 1 at the ground
+      float g = pow(h, 4.)*(1. - smoothstep(${ATMO_EDGE.toFixed(4)}, ${(ATMO_EDGE * 1.5).toFixed(4)}, f));   // air thins quickly with height
       float mu = dot(N, normalize(sun));
-      vec3 col = mix(vec3(1.0,0.4,0.14), vec3(0.42,0.68,1.0), smoothstep(-0.14, 0.04, mu));   // pale blue by day, orange only at the day/night line
-      float a = g*smoothstep(-0.3, 0.15, mu);
-      gl_FragColor = light > 0.5 ? vec4(col*0.9, clamp(a*1.1, 0., 1.)) : vec4(col*a*2.1, 1.);   // on white: a blue tint, not added light
+      // blue by day; a thin, dim orange band only right at the day/night line, then nothing on the night side
+      vec3 col = mix(vec3(1.0,0.45,0.18)*0.55, vec3(0.40,0.66,1.0), smoothstep(-0.10, 0.10, mu));
+      float a = g*smoothstep(-0.16, 0.22, mu);
+      gl_FragColor = light > 0.5 ? vec4(col*0.9, clamp(a*1.1, 0., 1.)) : vec4(col*a*1.25, 1.);   // on white: a blue tint, not added light
     }`
 }));
 root.add(atmo);
