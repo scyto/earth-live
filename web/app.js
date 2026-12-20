@@ -1,76 +1,19 @@
 import * as THREE from 'three';
 import { FEEDS as DIRECT } from './feeds.js';
-import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import { $, reduce, esc } from './core/dom.js';
 import { D2R, R2D, RE, wrap, gcDist } from './core/math.js';
 import { llv, radec } from './core/geo.js';
 import { astro, phaseName } from './core/astro.js';
 import { CLOCKS, CITIES } from './data/places.js';
+import { renderer, DPR, scene, camera, HOLO, QS, qnum, DISPLAY, LIGHT, root, vcam, HOLO_DIST, controls, composer, bloom } from './core/stage.js';
+import { prog, showProg, getFile, mgr, tl, aniso, tex } from './core/loading.js';
 
-// ---------------------------------------------------------------- renderer
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-const DPR = Math.min(devicePixelRatio, 1.75);
-renderer.setPixelRatio(DPR);
-renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
-document.body.prepend(renderer.domElement);
-
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.01, 2000);
-// Hologram mode (?holo): the Looking Glass library owns the real camera, so drag, zoom, tour and
-// fly-to drive a virtual camera instead, and the whole scene (root) is turned and scaled to match.
-const HOLO = new URLSearchParams(location.search).has('holo');
-const QS = new URLSearchParams(location.search), qnum = (k, d) => QS.has(k) ? +QS.get(k) : d;
-// Display mode (?display): the picture for a Hololuminescent Display or any second screen. Globe only on a
-// solid black background, no panels. It follows a normal page open in another window, which acts as the console.
-const DISPLAY = QS.has('display');
-// A Hololuminescent Display blends the picture over its lit box like a multiply layer: white is invisible and
-// lets the box show, dark pixels block it. So display mode draws on white by default (?bg=black for other screens).
-const LIGHT = DISPLAY && QS.get('bg') !== 'black';
-if (DISPLAY) document.body.classList.add('display');
-if (LIGHT) { document.body.classList.add('light'); renderer.setClearColor(QS.get('bg') ? '#' + QS.get('bg').replace(/[^0-9a-f]/gi, '') : 0xffffff, 1); }
-const root = new THREE.Group(); scene.add(root);
 // While a hologram is showing, the browser window gets its own ordinary picture of the scene from a second renderer,
 // because the Looking Glass library takes over the main canvas for the light field image.
 let mirror = null, mirrorCam = null, holoAim = null;
 const eyeCam = () => (mirror && renderer.xr.isPresenting) ? mirrorCam : camera;   // the camera the browser picture, labels and clicks go by
-const vcam = HOLO ? new THREE.PerspectiveCamera() : camera;
-const HOLO_DIST = 4.6;                       // virtual-camera distance at which the globe is at its base size
-const controls = new OrbitControls(vcam, renderer.domElement);
-Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, minDistance: 1.18, maxDistance: 14, enablePan: false, rotateSpeed: 0.45, zoomSpeed: 0.7 });
 
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.35, 0.95);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
-
-// ---------------------------------------------------------------- loading
-const prog = { tex: 0, files: {} };
-function showProg() {
-  const f = Object.values(prog.files), got = f.reduce((a, b) => a + b.got, 0), tot = f.reduce((a, b) => a + (b.tot || 1), 0);
-  const p = (prog.tex / 7) * 0.4 + (tot ? got / tot : 0) * 0.6;
-  $('bar').firstElementChild.style.width = (p * 100).toFixed(0) + '%';
-  if (!prog.failed) $('lt').textContent = `Fetching the planet… ${(got / 1048576).toFixed(1)} MB`;
-}
-async function getFile(url, type) {
-  const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
-  const tot = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = [];
-  prog.files[url] = { got: 0, tot }; let got = 0;
-  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; prog.files[url].got = got; if (!tot) prog.files[url].tot = got; showProg(); }
-  const txt = new TextDecoder().decode(await new Blob(parts).arrayBuffer());
-  return type === 'json' ? JSON.parse(txt) : txt;
-}
-const mgr = new THREE.LoadingManager();
-mgr.onProgress = (u, l) => { prog.tex = l; showProg(); };
-const tl = new THREE.TextureLoader(mgr), aniso = renderer.capabilities.getMaxAnisotropy();
-const tex = (f, srgb) => { const t = tl.load('tex/' + f); t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
 const T = { day: tex('earth_day_4096.jpg', 1), night: tex('earth_lights_2048.jpg', 1), nrm: tex('earth_normal_2048.jpg'), spec: tex('earth_specular_2048.jpg'), cloud: tex('clouds_live.jpg') };
 const texReady = new Promise(r => { mgr.onLoad = r; });
 
