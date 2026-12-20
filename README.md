@@ -8,6 +8,7 @@ A live, interactive 3D Earth in the browser, built with Three.js.
 - USGS earthquakes with simulated seismic waves
 - Aurora curtains driven by the NOAA OVATION forecast and Kp index
 - GDACS natural events, Hipparcos stars and constellation lines
+- A dim Milky Way behind the stars, from NASA's all-sky map of 1.7 billion Gaia stars, placed by true sky coordinates
 - Time controls, a 24-hour replay, a camera tour, and "light up a city"
 
 Anything simulated or estimated is labelled as such on screen. This is not a warning service.

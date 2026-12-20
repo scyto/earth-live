@@ -426,7 +426,7 @@ function buildStars(arr, lines) {
 // The Milky Way: NASA's all-sky map of 1.7 billion Gaia stars (the bright ones are left out; ours are drawn as points on top).
 // It is a plain right ascension / declination map, so each pixel's own sky direction picks its place in the picture.
 // Kept dim on purpose: next to a sunlit Earth the real Milky Way would be far too faint to see at all.
-const MW_GAIN = qnum('mw', 1);
+const MW_GAIN = qnum('mw', 0.3);
 const mwU = { ...starU, map: { value: null }, gain: { value: 0 } };
 let milky = null, mwWant = 1;
 new THREE.TextureLoader().load('tex/milkyway_4096.jpg', t => {
