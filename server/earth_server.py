@@ -10,7 +10,7 @@ The last good copy of each feed is kept in server/cache/ exactly as it arrived a
 the page converts it (one converter, in the page). If a feed fails, the last good copy stays in use and
 /api/status says what went wrong.
 """
-import argparse, gzip, json, os, socket, ssl, sys, threading, time, traceback, urllib.error, urllib.request
+import argparse, gzip, json, os, zlib, socket, ssl, sys, threading, time, traceback, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -152,7 +152,7 @@ def refresher(store, once=False, fetch=None):
     for n in FEEDS:                                        # a cached copy that is still fresh is not fetched again on start
         p = store.raw_path(n)
         age = time.time() - os.path.getmtime(p) if os.path.exists(p) and store.status[n]['ok'] else 1e12
-        due[n] = time.time() + max(0, FEEDS[n][1] - age)
+        due[n] = 0 if once else time.time() + max(0, FEEDS[n][1] - age)   # --once always asks every source
 
     def work(n):
         try:
@@ -178,11 +178,11 @@ def refresher(store, once=False, fetch=None):
 def make_handler(store):
     RAW = {'/feeds/' + n: n for n in FEEDS}; RAW['/data/active.txt'] = 'tle'   # the page's own path for orbits gets the fresh copy too
 
-    zcache = {}                                   # feed name -> (fetch time, compressed copy), so a copy is compressed once
+    zcache = {}                                   # feed name -> (fingerprint of the bytes, compressed copy), so a copy is compressed once
 
-    def zipped(key, body):
-        n, at = key; hit = zcache.get(n)
-        if not hit or hit[0] != at: hit = zcache[n] = (at, gzip.compress(body, 5))
+    def zipped(n, body):                          # keyed by the bytes actually read, never by a time that can change before the file does
+        mark = (len(body), zlib.crc32(body)); hit = zcache.get(n)
+        if not hit or hit[0] != mark: hit = zcache[n] = (mark, gzip.compress(body, 5))
         return hit[1]
 
     class Handler(SimpleHTTPRequestHandler):
@@ -232,7 +232,7 @@ def make_handler(store):
                 with store.lock: st = dict(store.status[n])
                 if st['at'] and os.path.exists(p):
                     with open(p, 'rb') as f: body = f.read()
-                    return self.send_bytes(body, 'application/json' if FEEDS[n][2] else 'text/plain; charset=utf-8', {'X-Feed-Fetched': st['at']}, zkey=(n, st['at']))
+                    return self.send_bytes(body, 'application/json' if FEEDS[n][2] else 'text/plain; charset=utf-8', {'X-Feed-Fetched': st['at']}, zkey=n)
                 if path.startswith('/feeds/'): return self.send_error(404, 'no copy of this feed yet')
             return super().do_HEAD() if self.command == 'HEAD' else super().do_GET()   # HEAD gets headers only
 

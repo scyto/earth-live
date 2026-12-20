@@ -42,6 +42,15 @@ class Refresh(unittest.TestCase):
             self.assertEqual(sorted(seen), sorted(es.FEEDS))          # every feed once
             self.assertLess(took, 0.5 * len(es.FEEDS) * 0.6, 'feeds were fetched one after another (%.1f s)' % took)
 
+    def test_once_asks_every_source_even_with_fresh_copies(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, 'kp.json'), 'wb') as f: f.write(b'[["time_tag","Kp"],["2026-01-01 00:00:00","2.33"]]')   # fresh and valid
+            store = es.Store(os.path.join(ROOT, 'web'), d)
+            self.assertTrue(store.status['kp']['ok'])
+            seen = []; es.refresher(store, once=True, fetch=seen.append)
+            self.assertEqual(sorted(seen), sorted(es.FEEDS))
+
     def test_timeout_is_short(self):
         self.assertLessEqual(es.TIMEOUT, 30)
 
@@ -108,6 +117,14 @@ class Serving(unittest.TestCase):
                 self.assertEqual(r.headers.get('Content-Encoding'), 'gzip'); body = r.read()
                 self.assertEqual(int(r.headers['Content-Length']), len(body)); self.assertLess(len(body), len(self.gdacs) // 3)
                 self.assertEqual(gzip.decompress(body), self.gdacs)
+        # the file changes under the same fetch time (as it can for a moment during a fetch): the new bytes must be served, not a kept copy
+        newer = self.gdacs.replace(b'Flood 0"', b'Flood zero"')
+        with open(os.path.join(self.cache, 'gdacs.json'), 'wb') as f: f.write(newer)
+        try:
+            req = urllib.request.Request(self.url('/feeds/gdacs'), headers={'Accept-Encoding': 'gzip'})
+            with urllib.request.urlopen(req, timeout=10) as r: self.assertEqual(gzip.decompress(r.read()), newer)
+        finally:
+            with open(os.path.join(self.cache, 'gdacs.json'), 'wb') as f: f.write(self.gdacs)
         req = urllib.request.Request(self.url('/feeds/kp'), headers={'Accept-Encoding': 'gzip'})   # too small to be worth it
         with urllib.request.urlopen(req, timeout=10) as r: self.assertIsNone(r.headers.get('Content-Encoding'))
 
