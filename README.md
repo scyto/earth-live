@@ -191,6 +191,8 @@ Example: `?holo&depth=0.5&focus=0.8&sky=60`. Other keys: `&auto` starts the holo
 
 The data in `web/data` is a snapshot, used as the starting point and as the fallback when a feed cannot be reached.
 
+The libraries in `web/lib` are copies, so the page needs no build step and no package manager: three.js 0.187.0 (`three.module.min.js` and `three.core.min.js` are the npm package's two build files minified with esbuild, with the first one's import pointed at the minified second; the files in `jsm/` are the package's `examples/jsm` files unchanged), satellite.js, and the Looking Glass WebXR library.
+
 ## Roadmap
 
 1. A 24-hour history of cloud pictures, so clouds move through the whole replay (the picture and winds themselves are now rebuilt every 3 hours)

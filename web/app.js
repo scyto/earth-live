@@ -215,7 +215,7 @@ const optional = what => err => { console.warn(`[earth-live] ${what} did not loa
 })();
 
 // ---------------------------------------------------------------- loop
-const clock = new THREE.Clock(); let frame = 0, idleT = 0, hudAt = 0;
+let lastFrame = performance.now(), frame = 0, idleT = 0, hudAt = 0;
 // ?perf: an overlay with frame rate, script time, graphics card time and draw counts (see perf.js)
 let perf = null;
 if (QS.has('perf')) import('./perf.js').then(m => { perf = m.startPerf(renderer); }).catch(err => console.warn('[earth-live] perf overlay did not load: ' + err.message));
@@ -240,7 +240,7 @@ if (QS.has('perf')) import('./perf.js').then(m => { perf = m.startPerf(renderer)
 })();
 renderer.setAnimationLoop(() => {
   if (perf) perf.begin();
-  const dt = Math.min(clock.getDelta(), 0.1), now = performance.now();
+  const now = performance.now(), dt = Math.min((now - lastFrame) / 1000, 0.1); lastFrame = now;
   if (milky && mwU.gain.value < MW_GAIN) mwU.gain.value = Math.min(MW_GAIN, mwU.gain.value + dt*0.5);   // fades in once its picture has arrived
   const linked = DISPLAY && now - linkAt < 3000;   // a console page is driving this display
   setSim(sim + dt * 1000 * speed);
