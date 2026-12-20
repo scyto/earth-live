@@ -42,6 +42,8 @@ The cloud photos and wind field are not refreshed yet (see the roadmap).
 
 ### Without the server (any static host)
 
+This repository publishes itself that way: every change to `web/` on `main` is deployed to GitHub Pages by `.github/workflows/pages.yml`, at <https://scyto.github.io/earth-live/>. In a fork, switch it on once under Settings, Pages, Source: "GitHub Actions".
+
 The server is optional. `web/` is a self-contained static site: serve it from any static host (GitHub Pages, Azure Static Web Apps, `python3 -m http.server`) and the page fetches the same feeds itself, on the same timers, straight from the sources, all of which allow requests from a web page. The last good copy of each feed is kept in the browser's own storage, so a reload or a source being down still shows the newest data that browser has seen, and the data snapshot in `web/data` is the fallback before that. Fresh satellite orbits are used from the next reload. Failures are reported in the footer and the browser console, and `window.earthFeeds` in the console shows every feed. A browser does not reveal why a cross-site request failed, so for the exact error code of an unreachable source use the server.
 
 If the page is embedded somewhere that blocks outside requests, it shows the shipped snapshot and says so.
