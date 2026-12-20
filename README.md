@@ -93,7 +93,7 @@ Every pull request, and every publish of the hosted site, runs `.github/workflow
 
 ```
 python3 -m unittest discover -s tests -v
-npm install --no-save playwright && npx playwright install chromium && node tests/smoke.cjs
+npm install --no-save playwright && npx playwright install chromium && node tests/smoke.cjs && node tests/interact.cjs
 ```
 
 ## Using it
@@ -172,7 +172,7 @@ Example: `?holo&depth=0.5&focus=0.8&sky=60`. Other keys: `&auto` starts the holo
 
 ## Layout
 
-- `web/` the app: `index.html`, `app.js`, shared parts in `core/` (numbers, document helpers, globe directions, Sun and Moon positions, the renderer and scene, file loading, the clock), shared settings in `core/state.js`, one file per layer in `layers/` (globe, surface and zoom tiles, sky, satellites, earthquakes, aurora and events), place labels in `ui/labels.js` (panels, tour, Looking Glass and the frame loop are still in `app.js`), the city list in `data/places.js`, `sat-worker.js`, vendored libraries in `lib/`, textures in `tex/`, data snapshots in `data/`
+- `web/` the app: `index.html`, `app.js`, shared parts in `core/` (numbers, document helpers, globe directions, Sun and Moon positions, the renderer and scene, file loading, the clock), shared settings in `core/state.js`, one file per layer in `layers/` (globe, surface and zoom tiles, sky, satellites, earthquakes, aurora and events, city lights), the panels and controls in `ui/` (labels, time controls, layer switches, rotating cards, tour, pointer readout, city lookup), the second-screen and hologram modes in `modes/`. `app.js` keeps start-up, data loading and the frame loop, the city list in `data/places.js`, `sat-worker.js`, vendored libraries in `lib/`, textures in `tex/`, data snapshots in `data/`
 - `server/` the local data server (`earth_server.py`, standard library only); fetched feeds are kept in `server/cache/`
 - `tools/` Python scripts that turn raw feeds into the files in `web/data` and `web/tex`
 
