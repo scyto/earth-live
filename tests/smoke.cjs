@@ -35,10 +35,11 @@ const MODES = [['normal', ''], ['second-screen display', '?display'], ['hologram
       await page.waitForFunction(() => window.earthFeeds && window.earthFeeds.quakes && window.earthFeeds.quakes.srvAt && window.earthFeeds.kp.srvAt, null, { timeout: 60000 })
         .catch(() => problems.push('the page did not take the feeds from the data server'));
       await page.waitForTimeout(3000);   // let it draw some frames
-      const info = await page.evaluate(() => { const c = document.querySelector('canvas'); return { canvas: !!c && c.width > 0, footer: document.querySelector('#snap')?.textContent || '', kp: document.querySelector('#kp')?.textContent || '', html: document.body.innerText }; });
+      const info = await page.evaluate(() => { const c = document.querySelector('canvas'); return { canvas: !!c && c.width > 0, footer: document.querySelector('#snap')?.textContent || '', kp: document.querySelector('#kp')?.textContent || '', sats: document.querySelector('#satN')?.textContent || '', html: document.body.innerText }; });
       if (!info.canvas) problems.push('no canvas');
       if (!/from the local server/.test(info.footer)) problems.push('the footer does not say the data came from the local server: ' + info.footer);
       if (!/^6\.7 \(storm\)/.test(info.kp)) problems.push('Kp from the server copy was not converted and shown: ' + info.kp);
+      if (!/^[\d,.\s]+tracked objects/.test(info.sats)) problems.push('the satellites were not loaded and counted: ' + info.sats);
       if (query === '' && !/Smoke Test Ridge/.test(info.html)) problems.push('the earthquake from the server copy is not in the panels');
       console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}${problems.length ? '\n     ' + problems.join('\n     ') : ''}`);
       failed += problems.length ? 1 : 0;

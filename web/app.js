@@ -6,8 +6,10 @@ import { D2R, R2D, RE, wrap, gcDist } from './core/math.js';
 import { llv, radec } from './core/geo.js';
 import { astro, phaseName } from './core/astro.js';
 import { CLOCKS, CITIES } from './data/places.js';
-import { renderer, DPR, scene, camera, HOLO, QS, qnum, DISPLAY, LIGHT, root, vcam, HOLO_DIST, controls, composer, bloom } from './core/stage.js';
+import { renderer, DPR, scene, camera, HOLO, QS, qnum, DISPLAY, LIGHT, root, vcam, HOLO_DIST, controls, composer, bloom, spin, U } from './core/stage.js';
 import { prog, showProg, getFile, mgr, tl, aniso, tex } from './core/loading.js';
+import { sim, speed, A, setSim, setRate, setAstro, isLive } from './core/clock.js';
+import { satU, satPts, satNames, issIdx, issInfo, issRing, worker, requestSats } from './layers/satellites.js';
 
 // While a hologram is showing, the browser window gets its own ordinary picture of the scene from a second renderer,
 // because the Looking Glass library takes over the main canvas for the light field image.
@@ -18,8 +20,6 @@ const T = { day: tex('earth_day_4096.jpg', 1), night: tex('earth_lights_2048.jpg
 const texReady = new Promise(r => { mgr.onLoad = r; });
 
 // ---------------------------------------------------------------- earth
-const spin = new THREE.Group(); root.add(spin); // Earth-fixed frame, rotated by sidereal time
-const U = { sun: { value: new THREE.Vector3(1, 0, 0) }, cOn: { value: 1 }, time: { value: 0 }, wT: { value: 0 }, wOn: { value: 1 }, hasWind: { value: 0 }, wind: { value: null } };
 // Simulated cloud motion: a flow map built from the average wind belts (easterly trades,
 // mid-latitude westerlies, polar easterlies) plus slow eddies, applied to the real cloud photo.
 const WMAX = 6;   // hours: the furthest the clouds are moved from where the photo shows them
@@ -362,84 +362,6 @@ new THREE.TextureLoader().load('tex/milkyway_4096.jpg', t => {
 }, undefined, () => console.warn('[earth-live] Milky Way picture tex/milkyway_4096.jpg did not load; the sky stays black behind the stars'));
 let constel = null, wxKey = '', weather = {};
 
-// ---------------------------------------------------------------- satellites
-const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 } };
-let satPts = null, satNames = [], satKinds = [], issIdx = -1, issInfo = null, satBusy = false, satN = 0;
-const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: LIGHT ? 0xc76a00 : 0xffd479, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
-issRing.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
-root.add(issRing);
-const worker = new Worker('sat-worker.js');
-worker.onmessage = e => {
-  const m = e.data;
-  if (m.init) {
-    satNames = m.names; satKinds = m.kinds; issIdx = m.iss; satN = m.n;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m.n * 3), 3));   // keyframe A
-    g.setAttribute('posB', new THREE.BufferAttribute(new Float32Array(m.n * 3), 3));       // keyframe B
-    g.setAttribute('kind', new THREE.BufferAttribute(new Float32Array(m.kinds), 1));
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 8);
-    satPts = new THREE.Points(g, new THREE.ShaderMaterial({
-      uniforms: satU, transparent: true, depthWrite: false, blending: LIGHT ? THREE.NormalBlending : THREE.AdditiveBlending,
-      vertexShader: `attribute float kind; attribute vec3 posB; uniform vec3 sun; uniform float px, squash, rs, sdim, pull, f; varying vec3 vC; varying float vA;
-        void main(){
-          float la = length(position), lb = length(posB);
-          if (la < 0.7 || lb < 0.7) { gl_Position = vec4(2.,2.,2.,1.); return; }
-          // glide along the arc between two computed positions, so motion is smooth at any refresh rate
-          vec3 p = mix(position, posB, f); p *= mix(la, lb, f)/max(length(p), 1e-4);
-          if (squash > 0.5) { float r = length(p), h = r - 1.; p *= (1. + h/(1. + h*pull))/r; }   // high orbits pulled in to fit the display's depth
-          vec4 w = modelMatrix*vec4(p,1.);
-          float d = dot(w.xyz, sun); float perp = length(w.xyz - d*sun);
-          float lit = (d > 0. || perp > rs) ? 1. : 0.12;
-          vC = kind < .5 ? vec3(.95,.97,1.) : kind < 1.5 ? vec3(.55,.7,1.) : kind < 2.5 ? vec3(.8,.6,1.) : kind < 3.5 ? vec3(1.,.84,.45) : vec3(.5,1.,.85);
-          vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45)*sdim;   // dimmer in the hologram, where thousands of out-of-focus dots turn into haze
-          gl_Position = projectionMatrix*viewMatrix*w;
-          gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px;
-        }`,
-      fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = ${LIGHT ? 'vec4(mix(vec3(.12,.3,.75), vC*.6, .35), clamp(vA*1.6, 0., .9)*(1. - r))' : 'vec4(vC*vA*(1. - r), 1.)'}; }`
-    }));
-    spin.add(satPts);
-    const counts = [0, 0, 0, 0, 0]; satKinds.forEach(k => counts[k]++);
-    $('satN').innerHTML = `${m.n.toLocaleString()}<small>tracked objects</small>`;
-    $('satBreak').innerHTML = [['Starlink', counts[1]], ['OneWeb', counts[2]], ['Navigation (GPS, Galileo…)', counts[4]], ['Everything else', counts[0] + counts[3]]].map(([a, b]) => `<b>${a}</b><span>${b.toLocaleString()}</span>`).join('');
-    requestSats();
-    return;
-  }
-  // New keyframe. The worker computes orbits a few times a second at most; between keyframes the graphics card
-  // glides every satellite from A to B each frame. A becomes "where everything is drawn right now", so nothing jumps.
-  const at = satPts.geometry.attributes, A = at.position.array, B = at.posB.array;
-  satRT += (performance.now() - satSent - satRT) * 0.3;
-  if (!satHave || m.t <= sim || satF() < 0 || satF() > 3) { A.set(m.pos); B.set(m.pos); satTA = satTB = m.t; }   // first data, a late answer or a time jump: just show it
-  else {
-    const f = Math.min(satF(), 1.5);
-    for (let i = 0; i < A.length; i += 3) {
-      const ax = A[i], ay = A[i + 1], az = A[i + 2], bx = B[i], by = B[i + 1], bz = B[i + 2];
-      const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz);
-      if (la < 0.7 || lb < 0.7) { A[i] = bx; A[i + 1] = by; A[i + 2] = bz; continue; }
-      const x = ax + (bx - ax) * f, y = ay + (by - ay) * f, z = az + (bz - az) * f, k = (la + (lb - la) * f) / (Math.hypot(x, y, z) || 1);
-      A[i] = x * k; A[i + 1] = y * k; A[i + 2] = z * k;
-    }
-    B.set(m.pos); satTA = sim; satTB = m.t;
-  }
-  satHave = true; at.position.needsUpdate = at.posB.needsUpdate = true; satU.f.value = Math.max(0, Math.min(satF(), 1.5));
-  if (m.iss) { issInfo = m.iss; issRing.geometry.attributes.position.array.set(m.iss.ring); issRing.geometry.attributes.position.needsUpdate = true; }
-  satBusy = false;
-};
-let satTA = 0, satTB = 0, satHave = false, satSent = 0, satRT = 80;
-const satF = () => satTB > satTA ? (sim - satTA) / (satTB - satTA) : 0;
-let satLast = 0;
-function requestSats() {
-  if (!satPts) return;
-  const f = satF(); satU.f.value = Math.max(0, Math.min(f, 1.5));
-  if (satBusy) return;
-  const n = performance.now(), jumped = satHave && (f < 0 || f > 3 || (satTB === satTA && Math.abs(sim - satTB) > 1500 * Math.max(speed, 1)));
-  // live: one keyframe a second is plenty. Replay: back to back, which the glide turns into smooth motion.
-  const gap = speed <= 1 ? 1000 : 50;
-  if (!jumped && satHave && n - satLast < gap) return;
-  if (speed === 0 && satHave && satTB === sim) return;
-  const lead = jumped || !satHave ? 0 : (gap + Math.max(250, satRT * 2.2)) * speed;   // aim far enough ahead that the answer arrives before it is needed
-  satLast = satSent = n; satBusy = true; worker.postMessage({ t: sim + lead });
-}
-
 // ---------------------------------------------------------------- earthquakes
 let quakes = [], quakePts = null;
 const waveU = { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun };
@@ -668,16 +590,14 @@ function drawLabels() {
 }
 
 // ---------------------------------------------------------------- time
-let sim = Date.now(), speed = 1, A = astro(sim);
-const isLive = () => speed === 1 && Math.abs(sim - Date.now()) < 5000;
 // Time only ever runs live or replays the past: the speed buttons set how fast the last 24 hours are replayed,
 // and a replay that catches up with the present goes back to live. Nothing is shown ahead of now, because
 // earthquakes, weather and events cannot be predicted.
 let replaySpeed = 3600;
 function setSpeed(s, b) {
-  if (s === 1) sim = Date.now();                                   // Live
-  else if (s > 1) { replaySpeed = s; if (sim > Date.now() - 5000) sim = Date.now() - 864e5; }   // a speed pressed while live starts the replay
-  speed = s; showSpeed();
+  if (s === 1) setSim(Date.now());                                  // Live
+  else if (s > 1) { replaySpeed = s; if (sim > Date.now() - 5000) setSim(Date.now() - 864e5); }   // a speed pressed while live starts the replay
+  setRate(s); showSpeed();
 }
 function showSpeed() {
   const rep = !isLive();
@@ -685,7 +605,7 @@ function showSpeed() {
   $('replay').setAttribute('aria-pressed', rep);
 }
 document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => setSpeed(+b.dataset.s, b)));
-$('replay').addEventListener('click', () => { sim = Date.now() - 864e5; setSpeed(replaySpeed); });
+$('replay').addEventListener('click', () => { setSim(Date.now() - 864e5); setSpeed(replaySpeed); });
 
 // ---------------------------------------------------------------- layers
 const LAYERS = [
@@ -1093,7 +1013,7 @@ if (link && DISPLAY) link.onmessage = e => {
   const m = e.data; if (!m || !m.p) return;
   linkAt = performance.now();
   vcam.position.fromArray(m.p); vcam.lookAt(0, 0, 0);
-  sim = m.sim; speed = m.speed;
+  setSim(m.sim); setRate(m.speed);
   for (const [k, , , fn] of LAYERS) if (k in m.layers && layerOn[k] !== m.layers[k]) { layerOn[k] = m.layers[k]; if (k !== 'stars' || QS.has('stars')) fn(m.layers[k]); }
   for (const c of m.lit) if (!lit.some(x => x.n === c.n)) { lit.push(c); addCity(c, false); }
 };
@@ -1108,7 +1028,7 @@ addEventListener('resize', () => { if (mirror) { mirror.setSize(innerWidth, inne
 
 // ---------------------------------------------------------------- boot
 function placeScene() {
-  A = astro(sim);
+  setAstro(astro(sim));
   spin.rotation.y = A.gmst;
   spin.updateMatrixWorld(true);
   const s = radec(A.sRa, A.sDec); U.sun.value.copy(s).applyQuaternion(root.quaternion);   // shaders light in world space
@@ -1302,9 +1222,9 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1), now = performance.now();
   if (milky && mwU.gain.value < MW_GAIN) mwU.gain.value = Math.min(MW_GAIN, mwU.gain.value + dt*0.5);   // fades in once its picture has arrived
   const linked = DISPLAY && now - linkAt < 3000;   // a console page is driving this display
-  sim += dt * 1000 * speed;
+  setSim(sim + dt * 1000 * speed);
   if (!linked && speed > 1 && sim >= Date.now()) setSpeed(1);   // the replay caught up with the present: back to live
-  if (!linked && (speed === 1 || sim > Date.now())) sim = Date.now();   // live is always the real clock, even if frames are slow
+  if (!linked && (speed === 1 || sim > Date.now())) setSim(Date.now());   // live is always the real clock, even if frames are slow
   U.time.value += dt;
   if (live) {
     U.wT.value = (sim - Date.parse(weather.clouds_time || live.clouds_time || live.fetched)) / 36e5;
