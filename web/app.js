@@ -1387,8 +1387,9 @@ renderer.setAnimationLoop(() => {
     if (now > tourUntil) nextStop();
   }
   stepFlight(now);
-  controls.autoRotate = !reduce && !tourOn && now - lastTouch > 20000; controls.autoRotateSpeed = 0.17; // one calm turn every ~6 minutes when idle
-  if (!flight && !(tourOn && follow) && !linked) controls.update();
+  // one calm turn every ~6 minutes when idle, at any refresh rate; not while zoomed in on a place, where it would carry the place out of view
+  controls.autoRotate = !reduce && !tourOn && now - lastTouch > 20000 && vcam.position.length() > 2.6; controls.autoRotateSpeed = 0.17;
+  if (!flight && !(tourOn && follow) && !linked) controls.update(dt);
   sendLink();
   if ((frame++ % 10) === 0) hud();
   drawLabels(); for (const t of tickers) t();
