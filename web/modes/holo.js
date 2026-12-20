@@ -82,6 +82,11 @@ if (HOLO) {
     new lg.LookingGlassWebXRPolyfill();
     window.lookingGlassConfig = cfg;                  // for tuning from the console
     renderer.xr.enabled = true;
+    // three.js chooses how to draw a session by whether the browser has XRWebGLBinding.createProjectionLayer. The Looking
+    // Glass library replaces the browser's XRSession and XRWebGLLayer but not that, so three.js would hand a Looking Glass
+    // session to the browser's own binding, which refuses it. This page only ever shows Looking Glass sessions, so the
+    // browser's method is hidden here and three.js draws through XRWebGLLayer, the one the library provides.
+    try { if (typeof XRWebGLBinding !== 'undefined' && 'createProjectionLayer' in XRWebGLBinding.prototype) delete XRWebGLBinding.prototype.createProjectionLayer; } catch (e) {}
     const b = document.createElement('button'); b.id = 'holoBtn'; b.textContent = 'Show on Looking Glass';
     const start = async () => {
       try {

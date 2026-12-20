@@ -7,7 +7,7 @@ const path = require('path');
 const fs = require('fs');
 
 const ROOT = path.dirname(__dirname), PORT = 8000 + Math.floor(Math.random() * 1000);
-const MODES = [['normal', ''], ['second-screen display', '?display'], ['hologram preview', '?holo']];
+const MODES = [['normal', ''], ['second-screen display', '?display'], ['hologram preview, then a hologram session', '?holo']];
 
 (async () => {
   const py = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
@@ -46,6 +46,22 @@ const MODES = [['normal', ''], ['second-screen display', '?display'], ['hologram
       if (!/00:42 UTC/.test(info.aur)) problems.push('the aurora forecast from the server copy was not applied over the shipped one: ' + info.aur);
       if (!/^[\d,.\s]+tracked objects/.test(info.sats)) problems.push('the satellites were not loaded and counted: ' + info.sats);
       if (query === '' && !/Smoke Test Ridge/.test(info.html)) problems.push('the earthquake from the server copy is not in the panels');
+      if (query === '?holo') {
+        // Start a hologram session and end it again. There is no Looking Glass here, so the library runs on its defaults and
+        // cannot place its display window ("Permission denied", expected). What this catches is three.js and the library
+        // no longer agreeing on how a session is drawn, which shows as "Could not start the hologram".
+        let refused = ''; page.on('console', m => { if (/Could not start the hologram/.test(m.text())) refused = m.text().slice(0, 300); });
+        const n = problems.length;
+        await page.click('#holoBtn', { timeout: 30000 }).catch(e => problems.push('could not press Show on Looking Glass: ' + e.message.split('\n')[0]));
+        await page.waitForFunction(() => document.querySelector('#holoBtn').textContent === 'Stop hologram', null, { timeout: 60000 })
+          .catch(() => problems.push('the hologram session did not start' + (refused ? ': ' + refused : '')));
+        await page.waitForTimeout(4000);   // some hologram frames
+        await page.click('#holoBtn', { timeout: 30000 }).catch(() => {});
+        await page.waitForFunction(() => document.querySelector('#holoBtn').textContent === 'Show on Looking Glass', null, { timeout: 60000 })
+          .catch(() => problems.push('the hologram session did not end'));
+        await page.waitForTimeout(1500);
+        for (let i = problems.length - 1; i >= n; i--) if (/^script error: (Failed to execute 'getScreenDetails' on 'Window': )?Permission denied\.$/.test(problems[i])) problems.splice(i, 1);   // the display window cannot be placed without a screen; browser versions word it differently
+      }
       console.log(`${problems.length ? 'FAIL' : 'ok  '} ${name}${problems.length ? '\n     ' + problems.join('\n     ') : ''}`);
       failed += problems.length ? 1 : 0;
       await ctx.close();
