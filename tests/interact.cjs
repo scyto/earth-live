@@ -28,6 +28,23 @@ srv.listen(0, '127.0.0.1', async () => {
   await step('click an earthquake in the list', async () => { if (await page.$('#qList .q')) { await click('#qList .q'); await page.waitForTimeout(1500); } });
   await step('look up a city from the built-in list', async () => { await page.fill('#city', 'Tokyo'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500); });
   await step('resize the window', async () => { await page.setViewportSize({ width: 900, height: 1200 }); await page.waitForTimeout(500); });
+  // Kiosk mode in a page of its own: nobody touches it, so the tour starts, the controls hide, and a newer published version reloads it.
+  const kiosk = await browser.newPage({ viewport: { width: 1280, height: 800 } }); let stamp = '2026-01-01T00:00Z', loads = 0;
+  kiosk.on('pageerror', e => errors.push('kiosk: ' + e.message)); kiosk.on('load', () => loads++);
+  await kiosk.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
+  await kiosk.route(u => u.pathname === '/version.json', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ sha: 'abcdef1234', date: stamp }) }));
+  await step('kiosk: tour starts by itself and the controls hide', async () => {
+    await kiosk.goto('http://127.0.0.1:' + srv.address().port + '/?kiosk&check=5');
+    await kiosk.waitForSelector('#load.done', { state: 'attached', timeout: 120000 });
+    await kiosk.waitForFunction(() => document.querySelector('#tour').style.display === 'block' && document.body.classList.contains('kiosk-idle') && getComputedStyle(document.querySelector('#bot')).opacity === '0', null, { timeout: 60000 });
+  });
+  await step('kiosk: reloads when newer data is published', async () => {
+    const before = loads; stamp = '2026-01-01T03:00Z';
+    for (let i = 0; i < 240 && loads === before; i++) await kiosk.waitForTimeout(500);
+    if (loads === before) throw new Error('the page did not reload after version.json changed');
+    await kiosk.waitForSelector('#load.done', { state: 'attached', timeout: 120000 });
+  });
+  await kiosk.close();
   await browser.close(); srv.close();
   if (errors.length) { console.log('\n' + errors.join('\n')); process.exit(1); }
 });

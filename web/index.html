@@ -106,6 +106,8 @@ body:not(.tuning) #tune .th{margin:0}
 body.holo #lkgB[aria-pressed=true]{background:rgba(127,211,255,.16);border-color:rgba(127,211,255,.55)}
 body.display #tl,body.display #tr,body.display #bot,body.display #tour,body.display #probe{display:none!important}
 body.display canvas{cursor:none}
+body.kiosk #bot,body.kiosk #probe{transition:opacity .6s}
+body.kiosk-idle #bot,body.kiosk-idle #probe{opacity:0;pointer-events:none}body.kiosk-idle,body.kiosk-idle canvas{cursor:none}
 body.display .tag{font-size:20px}body.display .tag em{font-size:15px}
 body.light{background:#fff}body.light #load{background:#fff}
 body.light .tag{text-shadow:none}body.light .tag b,body.light .tag em{color:#1a2233!important}

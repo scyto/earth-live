@@ -106,6 +106,17 @@ Each side of the screen shows one information card at a time and moves on every 
 
 **Light up a city** takes any city or town in the world (for example `Kirkland, WA`), or `lat, lon`. Names outside the small built-in list are looked up with OpenStreetMap's Nominatim service, with Open-Meteo's geocoder as a fallback, so the text you type is sent to those services. Results are remembered in the browser.
 
+## Kiosk mode (a screen left running)
+
+Add `?kiosk` to the address for a screen nobody is sitting at:
+
+- the tour starts by itself, and starts again two minutes after anyone last touched the page
+- the controls and the pointer fade away after 30 seconds without input and come back when the pointer moves
+- the browser is asked to keep the screen awake
+- the page reloads itself when a newer version or newer data has been published. The hosted site rebuilds its clouds, winds and data snapshot every 3 hours, so a kiosk on it picks those up without anyone touching it. It reloads only while nobody is using it, and only after the version check itself got an answer, so a dropped connection leaves the running page alone. A plain copy of the files has no version stamp and never reloads.
+
+It combines with the other modes: `?kiosk&display` for a second screen (no tour there; the display keeps its own framing) and `?kiosk&holo` for the hologram. A running hologram is never reloaded, because the browser needs a click to start it again; its earthquakes, aurora and other feeds still refresh in the page, and only the cloud picture and winds wait for the next manual reload.
+
 ## Display mode (Looking Glass HLD, or any second screen)
 
 `?display` shows the globe alone, framed for the screen it is on, with a soft shadow beneath it. It is made for a
@@ -183,8 +194,7 @@ The data in `web/data` is a snapshot, used as the starting point and as the fall
 ## Roadmap
 
 1. A 24-hour history of cloud pictures, so clouds move through the whole replay (the picture and winds themselves are now rebuilt every 3 hours)
-2. Unattended kiosk mode
-3. Rain, snow and temperature layers
+2. Rain, snow and temperature layers
 
 ## Data and asset credits
 

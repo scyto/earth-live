@@ -29,6 +29,7 @@ import { setLastQKey, hud } from './ui/hud.js';
 import './ui/here.js';
 import './modes/holo.js';
 import { frameDisplay, linkAt, sendLink } from './modes/display.js';
+import { KIOSK, VERSION_CHECK_S, kioskIdle } from './modes/kiosk.js';
 
 // ---------------------------------------------------------------- resize
 addEventListener('resize', () => { if (mirror) { mirror.setSize(innerWidth, innerHeight); mirrorCam.aspect = innerWidth / innerHeight; mirrorCam.updateProjectionMatrix(); } camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); frameDisplay(); if (!renderer.xr.isPresenting) { renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); } });
@@ -208,7 +209,8 @@ const clock = new THREE.Clock(); let frame = 0, idleT = 0, hudAt = 0;
 let perf = null;
 if (QS.has('perf')) import('./perf.js').then(m => { perf = m.startPerf(renderer); }).catch(err => console.warn('[earth-live] perf overlay did not load: ' + err.message));
 // Which version is running: the publish workflow writes version.json; a plain copy of the files has none and shows nothing.
-// A page left open (a kiosk, a wall screen) checks every 10 minutes and says when a newer version has been published.
+// A page left open checks every 10 minutes and says when a newer version has been published. In kiosk mode (?kiosk) it reloads
+// by itself instead, also when only the data was rebuilt (same commit, newer date), and waits until nobody is using it.
 (async () => {
   const get = async () => { const r = await fetch('version.json', { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
   try {
@@ -216,7 +218,13 @@ if (QS.has('perf')) import('./perf.js').then(m => { perf = m.startPerf(renderer)
     const a = document.createElement('a'); a.href = `https://github.com/scyto/earth-live/commit/${encodeURIComponent(v.sha)}`; a.target = '_blank'; a.rel = 'noopener';
     a.textContent = v.sha.slice(0, 7); a.title = v.date ? 'Published ' + v.date : '';
     el.append(' · Version ', a);
-    setInterval(async () => { try { const n = await get(); if (n.sha && n.sha !== v.sha && !el.dataset.newer) { el.dataset.newer = 1; el.append(' (a newer version is published: reload to get it)'); } } catch (e) {} }, 600000);
+    setInterval(async () => {
+      try {
+        const n = await get(); if (!n.sha) return;
+        if (KIOSK) { if ((n.sha !== v.sha || n.date !== v.date) && kioskIdle() && !renderer.xr.isPresenting) location.reload(); }   // a hologram needs a click to start again, so it is never interrupted
+        else if (n.sha !== v.sha && !el.dataset.newer) { el.dataset.newer = 1; el.append(' (a newer version is published: reload to get it)'); }
+      } catch (e) {}   // not reachable just now: keep showing what we have and ask again later
+    }, VERSION_CHECK_S * 1000);
   } catch (e) {}
 })();
 renderer.setAnimationLoop(() => {

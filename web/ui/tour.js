@@ -37,7 +37,7 @@ export function tourStops() {
   if (aurora) { const north = (A.subLat < 0); s.push({ t: `Aurora over the ${north ? 'Arctic' : 'Antarctic'}`, sub: 'NOAA OVATION forecast for the next hour', dir: () => worldOf(llv(north ? 72 : -72, north ? -100 : 120)), dist: 2.6 }); }
   s.push({ t: 'Sunset line', sub: 'Following the terminator, where day turns to night', dir: () => { const n = new THREE.Vector3(0, 1, 0).cross(U.sun.value).normalize(); return n.lerp(new THREE.Vector3(0, .35, 0), .3); }, dist: 2.3 });
   events.filter(e => e.alert === 'Red' || e.alert === 'Orange').slice(0, 2).forEach(e => s.push({ t: e.name, sub: `GDACS ${e.alert.toLowerCase()} alert`, dir: () => worldOf(e.v) }));
-  lit.slice(-1).forEach(c => s.push({ t: `Your light over ${c.n}`, sub: 'Added with the Here button', dir: () => worldOf(llv(c.lat, c.lon)) }));
+  lit.slice(-1).forEach(c => s.push({ t: `Your light over ${c.n}`, sub: 'Added with the Locate button', dir: () => worldOf(llv(c.lat, c.lon)) }));
   return s;
 }
 export function nextStop() {
