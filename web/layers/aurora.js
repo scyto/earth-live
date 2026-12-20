@@ -5,25 +5,12 @@ import { DPR, U, spin } from '../core/stage.js';
 
 export let aurora = null, curtains = null, auroraKp = 1, events = [], evPts = null;
 export const setAuroraKp = v => { auroraKp = v; };
+// Called at start and again whenever a newer forecast arrives. The meshes, materials and compiled shaders are made once;
+// a newer forecast only refills the oval's texture and the curtains' vertex data.
 export function buildAurora(a) {
   const data = new Uint8Array(360 * 181); a.grid.forEach((v, i) => data[i] = Math.min(255, v * 2.55));
-  const t = new THREE.DataTexture(data, 360, 181, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true;
-  aurora = new THREE.Mesh(new THREE.SphereGeometry(1.012, 180, 90), new THREE.ShaderMaterial({
-    uniforms: { g: { value: t }, sun: U.sun, time: U.time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `varying vec2 vUv; varying vec3 vN, vP; void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `uniform sampler2D g; uniform vec3 sun; uniform float time; varying vec2 vUv; varying vec3 vN, vP;
-      void main(){
-        float v = texture2D(g, vec2(fract(vUv.x - .5), vUv.y)).r;
-        float mu = dot(normalize(vN), normalize(sun));
-        float night = smoothstep(0.15, -0.15, mu);
-        float shimmer = 0.8 + 0.2*sin(vUv.x*160. + time*0.9 + sin(vUv.x*37. - time*.4)*3.);
-        float i = smoothstep(0.04, 0.5, v)*shimmer;
-        vec3 col = mix(vec3(.15,1.,.45), vec3(.9,.25,.6), smoothstep(.5,.95,v));
-        vec3 V = normalize(cameraPosition - vP); float limb = 1. + 2.*pow(clamp(1. - dot(normalize(vN), V), 0., 1.), 2.);
-        gl_FragColor = vec4(col*i*night*0.9*limb, 1.);
-      }`
-  }));
-  spin.add(aurora);
+  if (aurora) { const t = aurora.material.uniforms.g.value; t.image.data.set(data); t.needsUpdate = true; }
+  else makeOval(data);
   // curtains: one folded ribbon per hemisphere along the peak of the forecast oval
   const kp = auroraKp, hgt = 1 + 0.16 * kp;
   const pos = [], att = [], idx = [];
@@ -42,6 +29,31 @@ export function buildAurora(a) {
       if (i < 360) { const b = base + i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
     }
   }
+  if (curtains) {
+    const at = curtains.geometry.attributes.a; at.array.set(att); at.needsUpdate = true;
+    curtains.material.uniforms.hgt.value = hgt; curtains.material.uniforms.kp.value = kp;
+  } else makeCurtains(pos, att, idx, hgt, kp);
+}
+function makeOval(data) {
+  const t = new THREE.DataTexture(data, 360, 181, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true;
+  aurora = new THREE.Mesh(new THREE.SphereGeometry(1.012, 180, 90), new THREE.ShaderMaterial({
+    uniforms: { g: { value: t }, sun: U.sun, time: U.time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 vUv; varying vec3 vN, vP; void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `uniform sampler2D g; uniform vec3 sun; uniform float time; varying vec2 vUv; varying vec3 vN, vP;
+      void main(){
+        float v = texture2D(g, vec2(fract(vUv.x - .5), vUv.y)).r;
+        float mu = dot(normalize(vN), normalize(sun));
+        float night = smoothstep(0.15, -0.15, mu);
+        float shimmer = 0.8 + 0.2*sin(vUv.x*160. + time*0.9 + sin(vUv.x*37. - time*.4)*3.);
+        float i = smoothstep(0.04, 0.5, v)*shimmer;
+        vec3 col = mix(vec3(.15,1.,.45), vec3(.9,.25,.6), smoothstep(.5,.95,v));
+        vec3 V = normalize(cameraPosition - vP); float limb = 1. + 2.*pow(clamp(1. - dot(normalize(vN), V), 0., 1.), 2.);
+        gl_FragColor = vec4(col*i*night*0.9*limb, 1.);
+      }`
+  }));
+  spin.add(aurora);
+}
+function makeCurtains(pos, att, idx, hgt, kp) {
   const cg = new THREE.BufferGeometry();
   cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   cg.setAttribute('a', new THREE.Float32BufferAttribute(att, 4));
@@ -88,6 +100,7 @@ export function buildEvents(list) {
   const pos = new Float32Array(events.length * 3), c = new Float32Array(events.length * 3);
   events.forEach((e, i) => { e.v.toArray(pos, i * 3); c.set(e.alert === 'Red' ? [1, .3, .2] : e.alert === 'Orange' ? [1, .6, .2] : [1, .8, .45], i * 3); });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  if (evPts) { evPts.geometry.dispose(); evPts.geometry = g; return; }   // a newer list: same markers object and shader, new points
   evPts = new THREE.Points(g, new THREE.ShaderMaterial({
     uniforms: { px: { value: DPR } }, transparent: true, depthWrite: false,
     vertexShader: `attribute vec3 color; uniform float px; varying vec3 vC; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vec3 n = normalize(mat3(modelViewMatrix)*position);
