@@ -29,6 +29,32 @@ class Checks(unittest.TestCase):
         self.assertEqual(len(live['aurora']['grid']), 360 * 181)
 
 
+class Refresh(unittest.TestCase):
+    def test_feeds_are_fetched_side_by_side(self):
+        import tempfile, threading
+        with tempfile.TemporaryDirectory() as d:
+            store = es.Store(os.path.join(ROOT, 'web'), d)
+            seen = []; lock = threading.Lock()
+            def slow(n):
+                time.sleep(0.5)
+                with lock: seen.append(n)
+            t0 = time.time(); es.refresher(store, once=True, fetch=slow); took = time.time() - t0
+            self.assertEqual(sorted(seen), sorted(es.FEEDS))          # every feed once
+            self.assertLess(took, 0.5 * len(es.FEEDS) * 0.6, 'feeds were fetched one after another (%.1f s)' % took)
+
+    def test_once_asks_every_source_even_with_fresh_copies(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, 'kp.json'), 'wb') as f: f.write(b'[["time_tag","Kp"],["2026-01-01 00:00:00","2.33"]]')   # fresh and valid
+            store = es.Store(os.path.join(ROOT, 'web'), d)
+            self.assertTrue(store.status['kp']['ok'])
+            seen = []; es.refresher(store, once=True, fetch=seen.append)
+            self.assertEqual(sorted(seen), sorted(es.FEEDS))
+
+    def test_timeout_is_short(self):
+        self.assertLessEqual(es.TIMEOUT, 30)
+
+
 class Serving(unittest.TestCase):
     """Starts the real server with --offline (it fetches nothing) and asks it for the page's files."""
     @classmethod
@@ -40,6 +66,8 @@ class Serving(unittest.TestCase):
         cls.kp = b'[["time_tag","Kp"],["2026-01-01 00:00:00","2.33"]]'      # a copy "left by an earlier run", byte for byte
         with open(os.path.join(cls.cache, 'kp.json'), 'wb') as f: f.write(cls.kp)
         with open(os.path.join(cls.cache, 'quakes.json'), 'wb') as f: f.write(b'<html>not the feed</html>')
+        cls.gdacs = json.dumps({'features': [{'properties': {'name': 'Flood %d' % i, 'eventtype': 'FL'}} for i in range(200)]}).encode()
+        with open(os.path.join(cls.cache, 'gdacs.json'), 'wb') as f: f.write(cls.gdacs)
         cls.proc = subprocess.Popen([sys.executable, os.path.join(ROOT, 'server', 'earth_server.py'), '--offline', '--port', str(cls.port), '--cache', cls.cache],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
@@ -78,6 +106,27 @@ class Serving(unittest.TestCase):
             self.assertEqual(r.read(), self.kp); self.assertTrue(r.headers.get('X-Feed-Fetched'))
         feeds = json.loads(self.get('/api/status')[2])['feeds']
         self.assertTrue(feeds['kp']['ok']); self.assertTrue(feeds['kp']['at'])
+
+    def test_feed_is_compressed_only_when_asked(self):
+        import gzip
+        with urllib.request.urlopen(self.url('/feeds/gdacs'), timeout=10) as r:
+            self.assertIsNone(r.headers.get('Content-Encoding')); self.assertEqual(r.read(), self.gdacs)
+        for _ in range(2):   # the second time comes from the compressed copy the server kept
+            req = urllib.request.Request(self.url('/feeds/gdacs'), headers={'Accept-Encoding': 'gzip'})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                self.assertEqual(r.headers.get('Content-Encoding'), 'gzip'); body = r.read()
+                self.assertEqual(int(r.headers['Content-Length']), len(body)); self.assertLess(len(body), len(self.gdacs) // 3)
+                self.assertEqual(gzip.decompress(body), self.gdacs)
+        # the file changes under the same fetch time (as it can for a moment during a fetch): the new bytes must be served, not a kept copy
+        newer = self.gdacs.replace(b'Flood 0"', b'Flood zero"')
+        with open(os.path.join(self.cache, 'gdacs.json'), 'wb') as f: f.write(newer)
+        try:
+            req = urllib.request.Request(self.url('/feeds/gdacs'), headers={'Accept-Encoding': 'gzip'})
+            with urllib.request.urlopen(req, timeout=10) as r: self.assertEqual(gzip.decompress(r.read()), newer)
+        finally:
+            with open(os.path.join(self.cache, 'gdacs.json'), 'wb') as f: f.write(self.gdacs)
+        req = urllib.request.Request(self.url('/feeds/kp'), headers={'Accept-Encoding': 'gzip'})   # too small to be worth it
+        with urllib.request.urlopen(req, timeout=10) as r: self.assertIsNone(r.headers.get('Content-Encoding'))
 
     def test_feed_without_a_good_copy_is_404(self):
         for name in ('aurora', 'quakes', 'nonsense'):      # never fetched; cached copy was not the feed; no such feed

@@ -10,7 +10,7 @@ The last good copy of each feed is kept in server/cache/ exactly as it arrived a
 the page converts it (one converter, in the page). If a feed fails, the last good copy stays in use and
 /api/status says what went wrong.
 """
-import argparse, json, os, socket, ssl, sys, threading, time, traceback, urllib.error, urllib.request
+import argparse, gzip, json, os, zlib, socket, ssl, sys, threading, time, traceback, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,6 +33,7 @@ def iso(t=None):
 
 
 DEBUG = False
+TIMEOUT = 20   # seconds a source may take to connect, and between pieces of its reply
 
 
 def log(*a):
@@ -102,7 +103,7 @@ class Store:
         t0 = time.time(); code = None; stage = 'connect'; body = b''
         try:
             req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': '*/*'})
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 code = r.status; stage = 'read'; body = r.read()
             stage = 'parse'
             self.absorb(n, body, time.time())
@@ -144,25 +145,45 @@ def explain(e, stage, code, body):
     return 'content', code, 'unexpected content (%s: %s); %d bytes, starts: %r' % (type(e).__name__, e, len(body), head)
 
 
-def refresher(store, once=False):
-    due = {}
+def refresher(store, once=False, fetch=None):
+    """Fetch every feed when it is due. Each feed is fetched on its own thread, so one slow source does not hold up the rest."""
+    fetch = fetch or store.fetch
+    due = {}; busy = set(); lock = threading.Lock()
     for n in FEEDS:                                        # a cached copy that is still fresh is not fetched again on start
         p = store.raw_path(n)
         age = time.time() - os.path.getmtime(p) if os.path.exists(p) and store.status[n]['ok'] else 1e12
-        due[n] = time.time() + max(0, FEEDS[n][1] - age)
+        due[n] = 0 if once else time.time() + max(0, FEEDS[n][1] - age)   # --once always asks every source
+
+    def work(n):
+        try:
+            fetch(n)
+            ok = store.status[n]['ok']
+            due[n] = time.time() + (FEEDS[n][1] if ok else min(FEEDS[n][1], 300))   # retry a failed feed sooner
+        finally:
+            with lock: busy.discard(n)
+
     while True:
-        now = time.time()
+        now = time.time(); started = []
         for n in FEEDS:
-            if now >= due[n]:
-                store.fetch(n)
-                ok = store.status[n]['ok']
-                due[n] = time.time() + (FEEDS[n][1] if ok else min(FEEDS[n][1], 300))   # retry a failed feed sooner
-        if once: return
+            with lock:
+                if now < due[n] or n in busy: continue     # never two fetches of the same feed at once
+                busy.add(n)
+            t = threading.Thread(target=work, args=(n,), daemon=True); t.start(); started.append(t)
+        if once:
+            for t in started: t.join()
+            return
         time.sleep(5)
 
 
 def make_handler(store):
     RAW = {'/feeds/' + n: n for n in FEEDS}; RAW['/data/active.txt'] = 'tle'   # the page's own path for orbits gets the fresh copy too
+
+    zcache = {}                                   # feed name -> (fingerprint of the bytes, compressed copy), so a copy is compressed once
+
+    def zipped(n, body):                          # keyed by the bytes actually read, never by a time that can change before the file does
+        mark = (len(body), zlib.crc32(body)); hit = zcache.get(n)
+        if not hit or hit[0] != mark: hit = zcache[n] = (mark, gzip.compress(body, 5))
+        return hit[1]
 
     class Handler(SimpleHTTPRequestHandler):
         # Fixed types for the page's own files. Left to the system, Windows can serve .js as text/plain
@@ -183,10 +204,13 @@ def make_handler(store):
             self.send_header('Cache-Control', 'no-cache')
             super().end_headers()
 
-        def send_bytes(self, body, ctype, extra=None):
+        def send_bytes(self, body, ctype, extra=None, zkey=None):
             self.send_response(200)
             self.send_header('Content-Type', ctype)
             for k, v in (extra or {}).items(): self.send_header(k, v)
+            if len(body) > 1024 and 'gzip' in self.headers.get('Accept-Encoding', ''):   # feeds are text and shrink to a fraction
+                body = zipped(zkey, body) if zkey else gzip.compress(body, 5)
+                self.send_header('Content-Encoding', 'gzip'); self.send_header('Vary', 'Accept-Encoding')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             if self.command != 'HEAD': self.wfile.write(body)
@@ -208,7 +232,7 @@ def make_handler(store):
                 with store.lock: st = dict(store.status[n])
                 if st['at'] and os.path.exists(p):
                     with open(p, 'rb') as f: body = f.read()
-                    return self.send_bytes(body, 'application/json' if FEEDS[n][2] else 'text/plain; charset=utf-8', {'X-Feed-Fetched': st['at']})
+                    return self.send_bytes(body, 'application/json' if FEEDS[n][2] else 'text/plain; charset=utf-8', {'X-Feed-Fetched': st['at']}, zkey=n)
                 if path.startswith('/feeds/'): return self.send_error(404, 'no copy of this feed yet')
             return super().do_HEAD() if self.command == 'HEAD' else super().do_GET()   # HEAD gets headers only
 
@@ -235,7 +259,7 @@ def main():
         sys.exit(f'Cannot find the page: {os.path.abspath(a.web)} has no index.html. Run this from a full copy of the repository, or pass --web <folder>.')
     store = Store(os.path.abspath(a.web), os.path.abspath(a.cache))
     if a.once:
-        for n in FEEDS: store.fetch(n)
+        refresher(store, once=True, fetch=store.fetch)
         print(json.dumps(store.status, indent=1))
         return 0 if all(s['ok'] for s in store.status.values()) else 1
     if not a.offline:
