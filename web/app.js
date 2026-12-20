@@ -7,7 +7,7 @@ import { llv, radec } from './core/geo.js';
 import { astro } from './core/astro.js';
 import './data/places.js';
 import { renderer, DPR, scene, camera, HOLO, QS, DISPLAY, LIGHT, root, vcam, HOLO_DIST, controls, composer, spin, U, mirror, mirrorCam, holoAim } from './core/stage.js';
-import { prog, getFile, tex } from './core/loading.js';
+import { prog, getFile, afterFirst, firstIn } from './core/loading.js';
 import { live, setLive } from './core/state.js';
 import { sim, speed, A, setSim, setAstro } from './core/clock.js';
 // The order of these imports is the order things are created in, and layers that share the globe's centre are drawn in that order.
@@ -178,19 +178,28 @@ async function startDirect() {
   tick(); setInterval(tick, 5000);
 }
 const optional = what => err => { console.warn(`[earth-live] ${what} did not load (${err.message}); carrying on without`); return null; };
+// Start-up. The loading screen waits only for what the first picture needs: the four surface maps and the data snapshot (about 1.7 MB).
+// The cloud photo, the stars and the orbits (about 5.5 MB more) keep arriving behind the open page and appear as each one lands.
 (async () => {
   try {
-    let [L, stars, lines, tle] = await Promise.all([getFile('data/live.json', 'json'), getFile('data/stars.json', 'json').catch(optional('stars')), getFile('data/constellations.json', 'json').catch(optional('constellation lines')), getFile('data/active.txt', 'text'), texReady]);
-    if (stars) buildStars(stars, lines || []);
+    const small = async (url, then) => { try { const r = await fetch(url, { cache: 'no-store' }); if (r.ok) then(await r.json()); } catch (e) {} };
+    const isSrv = small('version.json', v => { srv.on = !!v.server; });   // the data server marks itself here
+    const wx = small('data/weather.json', w => { weather = w; });         // when the cloud picture and winds were built (the publish workflow rebuilds them every few hours); optional
+    const sky = afterFirst.then(() => Promise.all([getFile('data/stars.json', 'json', true).catch(optional('stars')), getFile('data/constellations.json', 'json', true).catch(optional('constellation lines'))]))
+      .then(([stars, lines]) => { if (stars) buildStars(stars, lines || []); });
+    const orbits = afterFirst.then(() => getFile('data/active.txt', 'text', true)); orbits.catch(() => {});
+    const [L] = await Promise.all([getFile('data/live.json', 'json'), texReady, isSrv]);
+    firstIn();
     applyLive(L);
-    try { const r = await fetch('version.json', { cache: 'no-store' }); srv.on = r.ok && !!(await r.json()).server; } catch (e) {}   // the data server marks itself here
-    if (!srv.on) {   // no data server: use the orbits this browser saved last time, if any
-      try { const c = await feedStore.get('tle'); if (c && c.at > Date.parse(L.tleFetched || L.fetched)) { tle = c.body; tleAt = c.at; } } catch (e) {}   // tleFetched: the shipped orbit file's own time
+    let saved = null;
+    if (!srv.on) {   // no data server: use the orbits this browser saved last time, if they are newer than the shipped ones
+      try { const c = await feedStore.get('tle'); if (c && c.at > Date.parse(L.tleFetched || L.fetched)) { saved = c.body; tleAt = c.at; } } catch (e) {}   // tleFetched: the shipped orbit file's own time
     }
-    worker.postMessage({ tle });
+    // The stars are built before the satellites, as they always were: layers centred on the globe are drawn in the order they were made.
+    sky.then(() => saved || orbits).then(tle => worker.postMessage({ tle }))
+      .catch(err => { console.warn(`[earth-live] satellite orbits did not load (${err.message}); carrying on without`); $('satN').innerHTML = '--<small>orbits did not load</small>'; });
     await startDirect();   // feeds from the data server when there is one, otherwise straight from the sources
-    // when the cloud picture and winds were built (the publish workflow rebuilds them every few hours); optional
-    try { const r = await fetch('data/weather.json', { cache: 'no-store' }); if (r.ok) weather = await r.json(); } catch (e) {}
+    await wx;
     if (weather.wind_gfs || L.wind_gfs) {
       new THREE.TextureLoader().load('tex/wind.png', t => { t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.wrapS = THREE.RepeatWrapping; U.wind.value = t; U.hasWind.value = 1; });
       wxKey = '';
@@ -228,6 +237,7 @@ renderer.setAnimationLoop(() => {
   if (!linked && speed > 1 && sim >= Date.now()) setSpeed(1);   // the replay caught up with the present: back to live
   if (!linked && (speed === 1 || sim > Date.now())) setSim(Date.now());   // live is always the real clock, even if frames are slow
   U.time.value += dt;
+  if (T.cloud.image) U.cOn.value += Math.max(-dt * 1.5, Math.min(dt * 1.5, U.cOn.target - U.cOn.value));   // clouds fade in when their photo arrives, and with their switch
   if (live) {
     U.wT.value = (sim - Date.parse(weather.clouds_time || live.clouds_time || live.fetched)) / 36e5;
     const mv = Math.max(-WMAX, Math.min(WMAX, U.wT.value)), key = mv.toFixed(1) + (Math.abs(U.wT.value) > WMAX);
