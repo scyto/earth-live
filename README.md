@@ -10,6 +10,7 @@ https://scyto.github.io/earth-live/
 - USGS earthquakes with simulated seismic waves
 - Aurora curtains driven by the NOAA OVATION forecast and Kp index
 - GDACS natural events, Hipparcos stars and constellation lines
+- Point at the sky to read it: the star under the pointer (name, Bayer or Flamsteed designation, magnitude) and the constellation there. 19,054 stars are drawn, down to magnitude 7.1; 3,469 of them have a name or designation
 - A dim Milky Way behind the stars, from NASA's all-sky map of 1.7 billion Gaia stars, placed by true sky coordinates (desktops with a tall screen get a 16384-pixel map, 47 MB, unsoftened, loaded after the globe is showing; other desktops an 8192-pixel one; phones and small graphics cards the 4096-pixel one; `?mwmap=4096`, `8192` or `16384` picks by hand, `?mw=` sets its brightness, 0.22 by default). Stars, the Milky Way and the Sun are placed by direction alone, so the sky is true to the view's 32 degree field at any zoom
 - Time controls, a 24-hour replay, a camera tour, and "light up a city"
 
@@ -211,6 +212,7 @@ The libraries in `web/lib` are copies, so the page needs no build step and no pa
 - Aurora, solar wind, Kp, GFS winds: NOAA
 - Natural events: GDACS
 - Stars and constellation lines: Hipparcos, via d3-celestial
+- Star names and constellation boundaries (`web/data/skynames.json`, made by `tools/skynames.py`): [d3-celestial](https://github.com/ofrohn/d3-celestial) data, BSD-3-Clause; boundaries are the IAU's
 - Milky Way: NASA/Goddard Space Flight Center Scientific Visualization Studio, [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851); Gaia DR2: ESA/Gaia/DPAC
 - Earth day map: NASA Blue Marble. Night, normal and specular maps: from the three.js examples
 - Libraries: three.js (MIT), satellite.js (MIT), Looking Glass WebXR (Apache-2.0, with one small change marked in the file: it asks for a full screen window)

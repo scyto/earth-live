@@ -19,6 +19,12 @@ srv.listen(0, '127.0.0.1', async () => {
   await page.waitForTimeout(2000);
   await step('pointer readout over the globe', async () => { await page.mouse.move(640, 400); let seen = false; for (let i = 0; i < 20 && !seen; i++) { await page.mouse.move(650 + i, 410); seen = await page.waitForFunction(() => /°/.test(document.querySelector('#probe').textContent), null, { timeout: 2000 }).then(() => true, () => false); }   // frames can be seconds apart without a graphics card
     if (!/°/.test(await page.textContent('#probe'))) throw new Error('no latitude and longitude shown'); });
+  await step('pointer readout over the sky: a star or a constellation', async () => {
+    await page.waitForFunction(() => window.earthDrawn().skyNames, null, { timeout: 120000 }).catch(() => { throw new Error('the star names never arrived'); });
+    let seen = '';   // beside the globe, clear of the panels; a satellite can be in the way, so several spots are tried
+    for (let i = 0; i < 24 && !seen; i++) { await page.mouse.move(1190 + i % 3 * 20, 470 + i * 11); seen = await page.waitForFunction(() => { const t = document.querySelector('#probe').textContent; return /constellation$|magnitude/.test(t) && t; }, null, { timeout: 2000 }).then(h => h.jsonValue(), () => ''); }
+    if (!/^[A-Z][a-z]+( [A-Z][a-z]+)? · constellation$/.test(seen) && !/magnitude .*in [A-Z]/.test(seen)) throw new Error('no star or constellation named under the pointer: ' + JSON.stringify(seen));
+  });
   await step('drag and zoom', async () => { await page.mouse.down(); await page.mouse.move(760, 430, { steps: 6 }); await page.mouse.up(); await page.mouse.wheel(0, -600); await page.waitForTimeout(800); });
   await step('layer switches off and on', async () => { await click('#layB'); const n = await page.$$eval('#layers button[data-l]', b => b.length); if (!n) throw new Error('no layer switches'); for (let i = 1; i <= n; i++) { await click(`#layers button[data-l]:nth-of-type(${i})`); await page.waitForTimeout(80); await click(`#layers button[data-l]:nth-of-type(${i})`); } });
   await step('replay speeds, pause, back to live', async () => { for (const s of ['60', '900', '3600', '0', '1']) { await click(`[data-s="${s}"]`); await page.waitForTimeout(400); }
