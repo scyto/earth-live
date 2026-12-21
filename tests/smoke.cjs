@@ -56,8 +56,10 @@ const MODES = [['normal', ''], ['second-screen display', '?display'], ['hologram
         await page.waitForFunction(() => document.querySelector('#holoBtn').textContent === 'Stop hologram', null, { timeout: 60000 })
           .catch(() => problems.push('the hologram session did not start' + (refused ? ': ' + refused : '')));
         await page.waitForTimeout(4000);   // some hologram frames
-        await page.click('#holoBtn', { timeout: 30000 }).catch(() => {});
-        await page.waitForFunction(() => document.querySelector('#holoBtn').textContent === 'Show on Looking Glass', null, { timeout: 60000 })
+        // Pressed from inside the page: without a graphics card a hologram frame (dozens of views) can take many seconds, and
+        // a pointer click waits for the button to hold still across frames, which then timed out before it was ever pressed
+        await page.evaluate(() => document.querySelector('#holoBtn').click());
+        await page.waitForFunction(() => document.querySelector('#holoBtn').textContent === 'Show on Looking Glass', null, { timeout: 180000 })
           .catch(() => problems.push('the hologram session did not end'));
         await page.waitForTimeout(1500);
         for (let i = problems.length - 1; i >= n; i--) if (/^script error: (Failed to execute 'getScreenDetails' on 'Window': )?Permission denied\.$/.test(problems[i])) problems.splice(i, 1);   // the display window cannot be placed without a screen; browser versions word it differently
