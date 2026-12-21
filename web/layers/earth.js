@@ -8,7 +8,9 @@ export const T = { day: tex('earth_day_4096.jpg', 1), night: tex('earth_lights_2
 export const texReady = new Promise(r => { mgr.onLoad = r; });
 // Simulated cloud motion: a flow map built from the average wind belts (easterly trades,
 // mid-latitude westerlies, polar easterlies) plus slow eddies, applied to the real cloud photo.
-export const WMAX = 6;   // hours: the furthest the clouds are moved from where the photo shows them
+// Hours: the furthest the clouds are moved from where the photo shows them. The photos are 12 to 30 hours old when shown, so
+// this has to cover that age for the clouds to keep moving through the whole 24-hour replay, right up to now.
+export const WMAX = 36;
 export const CLOUD_GLSL = `
   const float WMAX = ${WMAX}.;
   uniform float wT, wOn, hasWind, baked; uniform sampler2D wind;
@@ -28,10 +30,14 @@ export const CLOUD_GLSL = `
     if (wOn < 0.5 || baked > 0.5) return texture2D(t, uv).r;   // baked: t already holds the moved clouds (see cloudbake.js)
     // Trace each point back along the wind for the time elapsed since the photo, and read the photo once there.
     // One sample keeps the clouds as sharp as the photo (the old method blended two shifted copies, which blurred them).
-    // The trace is capped: beyond a few hours a single wind field stops being a fair guide.
-    float h = clamp(wT, -WMAX, WMAX)/4.;
+    // It goes in steps of two hours with a shorter last one, so it stays smooth as the clock runs. One wind field for the whole
+    // way stretches the clouds more the longer it runs, most of all near the poles; the page says the motion is simulated.
+    float left = min(abs(wT), WMAX), dir = wT < 0. ? -1. : 1.;
     vec2 p = uv;
-    for (int i = 0; i < 4; i++) { p -= flowAt(p)*h; p.y = clamp(p.y, 0.002, 0.998); }
+    for (int i = 0; i < ${Math.ceil(WMAX / 2)}; i++) {
+      if (left <= 0.) break;
+      p -= flowAt(p)*dir*min(left, 2.); p.y = clamp(p.y, 0.002, 0.998); left -= 2.;
+    }
     return texture2D(t, p).r;   // the cloud map repeats in longitude, so no seam at the date line
   }
   float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;

@@ -12,6 +12,7 @@ srv.listen(0, '127.0.0.1', async () => {
   page.setDefaultTimeout(4000);
   page.on('pageerror', e => errors.push(e.message));
   await page.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());      // no outside requests: the shipped snapshot is used
+  await page.route(/\/data\/weather\.json/, r => r.fulfill({ json: { clouds_time: new Date(Date.now() - 18 * 36e5).toISOString(), wind_gfs: 'test run' } }));   // photos 18 hours old, as on the hosted site
   const click = sel => page.evaluate(q => { const el = document.querySelector(q); if (!el) throw new Error('no element ' + q); el.click(); }, sel);   // straight to the handler: frames are slow without a graphics card
   const step = async (name, fn) => { const n = errors.length; try { await fn(); } catch (e) { errors.push(name + ': ' + e.message.split('\n')[0]); } const line = (errors.length > n ? 'FAIL ' : 'ok   ') + name; steps.push(line); console.log(line); };
   await page.goto('http://127.0.0.1:' + srv.address().port + '/');
@@ -24,6 +25,16 @@ srv.listen(0, '127.0.0.1', async () => {
   await step('replay speeds, pause, back to live', async () => { for (const s of ['60', '900', '3600', '0', '1']) { await click(`[data-s="${s}"]`); await page.waitForTimeout(400); }
     await page.waitForFunction(() => /Live/.test(document.querySelector('#liveT').textContent), null, { timeout: 30000 }).catch(() => { throw new Error('did not return to live'); }); });
   await step('replay the last 24 hours', async () => { await click('#replay'); await page.waitForFunction(() => !/Live/.test(document.querySelector('#liveT').textContent), null, { timeout: 30000 }).catch(() => { throw new Error('still live'); }); await click('[data-s="1"]'); });
+  await step('clouds keep moving through the whole 24 hour replay', async () => {
+    await click('[data-s="0"]');   // paused, so the hours below are the ones shown
+    for (const ago of [23.9, 23, 12, 1, 0.1]) {
+      await page.evaluate(async h => { const c = await import('/core/clock.js'); c.setSim(Date.now() - h * 36e5); }, ago);
+      await page.waitForFunction(want => Math.abs(window.earthDrawn().cloudHours - want) < 0.05, 18 - ago, { timeout: 30000 })
+        .catch(async () => { throw new Error(`${ago} h ago the clouds should be ${(18 - ago).toFixed(1)} h from their photo, not ${await page.evaluate(() => window.earthDrawn().cloudHours)}`); });
+    }
+    const flag = await page.textContent('#wxFlag'); if (/motion stops/.test(flag)) throw new Error('the weather note says the motion stopped: ' + flag);
+    await click('[data-s="1"]');
+  });
   await step('tour on, a few seconds, tour off', async () => { await click('#tourB'); await page.waitForTimeout(5000); await click('#tourB'); });
   await step('click an earthquake in the list', async () => { if (await page.$('#qList .q')) { await click('#qList .q'); await page.waitForTimeout(1500); } });
   await step('look up a city from the built-in list', async () => { await page.fill('#city', 'Tokyo'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500); });

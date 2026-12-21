@@ -6,7 +6,7 @@ https://scyto.github.io/earth-live/
 
 - Sun and Moon positions computed from the clock, so the day/night line is accurate
 - About 15,000 active satellites propagated live in the browser (SGP4) from CelesTrak orbital elements, with the ISS orbit drawn in
-- Clouds from NASA VIIRS (NOAA-20) satellite imagery, drifting on NOAA GFS winds
+- Clouds from NASA VIIRS (NOAA-20) satellite imagery, drifting on NOAA GFS winds (simulated motion, through the whole 24-hour replay; the photos are 12 to 30 hours old, and the further from the photo's time, the more the shapes stretch)
 - USGS earthquakes with simulated seismic waves
 - Aurora curtains driven by the NOAA OVATION forecast and Kp index
 - GDACS natural events, Hipparcos stars and constellation lines
@@ -199,7 +199,7 @@ The libraries in `web/lib` are copies, so the page needs no build step and no pa
 
 ## Roadmap
 
-1. A 24-hour history of cloud pictures, so clouds move through the whole replay (the picture and winds themselves are now rebuilt every 3 hours)
+1. A 24-hour history of real cloud pictures, so the replay shows how clouds really moved instead of a simulation (the picture and winds themselves are now rebuilt every 3 hours)
 2. Rain, snow and temperature layers
 
 ## Data and asset credits
