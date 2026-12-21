@@ -11,9 +11,9 @@ import { prog, getFile, afterFirst, firstIn } from './core/loading.js';
 import { live, setLive, layerOn } from './core/state.js';
 import { sim, speed, A, setSim, setAstro } from './core/clock.js';
 // The order of these imports is the order things are created in, and layers that share the globe's centre are drawn in that order.
-import { T, texReady, WMAX, MAXW, quakeU, cloudU, bakedU } from './layers/earth.js';
+import { T, texReady, WMAX, MAXW, quakeU, cloudMapped } from './layers/earth.js';
 import { updateDetail, earth, clouds } from './layers/surface.js';
-import { bakeClouds, BAKE_IN_HOLOGRAM } from './layers/cloudbake.js';
+import { mapClouds } from './layers/cloudflow.js';
 import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, MW_SIZE, mwU, milky, constel } from './layers/sky.js';
 import { satU, worker, requestSats, satPts } from './layers/satellites.js';
 import { quakes, quakePts, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
@@ -113,8 +113,8 @@ function stampLive() {
 // window.earthFeeds shows the state of every feed.
 const feedState = {}; window.earthFeeds = feedState;
 // For the console and the tests: whether the layers that arrive after the page opens exist yet (null if not) and are being drawn.
-// cloudsBaked: the clouds are being read from the texture they were moved into once, not traced along the wind per pixel.
-window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsBaked: bakedU.value === 1, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0, skyNames });
+// cloudsMapped: how far the wind has carried the clouds is read from a small map made once, not traced for every pixel.
+window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsMapped: cloudMapped.value === 1, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0, skyNames });
 const srv = { on: false, down: false, due: 0, feeds: {} };   // the local data server, when this page is served by one
 const feedStore = { c: null,
   async open() { try { this.c = this.c || await caches.open('earth-live-feeds-v1'); } catch (e) { this.c = null; } return this.c; },
@@ -322,9 +322,7 @@ renderer.setAnimationLoop(() => {
   frame++; if (now - hudAt >= 150) { hudAt = now; hud(); }   // panels a few times a second, whatever the screen's refresh rate
   drawLabels(); for (const t of tickers) t();
   updateProbe(now);
-  // clouds moved once into a texture rather than per pixel (cloudbake.js); a running hologram keeps the per-pixel method unless asked (?bake=1)
-  if (renderer.xr.isPresenting) { if (BAKE_IN_HOLOGRAM) bakeClouds(renderer, now); else { cloudU.value = T.cloud; bakedU.value = 0; } }
-  else bakeClouds(renderer, now, camera, earth);
+  mapClouds(renderer);
   if (renderer.xr.isPresenting || LIGHT) renderer.render(scene, camera); else composer.render();
   if (mirror && renderer.xr.isPresenting) {   // the browser's own picture: true satellite heights and full brightness, same sky backdrop
     const sq = satU.squash.value, sd = satU.sdim.value;
@@ -334,7 +332,7 @@ renderer.setAnimationLoop(() => {
     if (mirror.domElement.width !== Math.floor(innerWidth * DPR) || mirror.domElement.height !== Math.floor(innerHeight * DPR)) mirror.setSize(innerWidth, innerHeight);
     mirrorCam.aspect = innerWidth / innerHeight; mirrorCam.fov = lc.fovy / D2R; mirrorCam.zoom = 1.7; mirrorCam.far = fd + 50; mirrorCam.near = Math.max(0.05, fd - 20);
     mirrorCam.position.set(0, 0, fd); mirrorCam.lookAt(0, 0, 0); mirrorCam.updateProjectionMatrix(); mirrorCam.updateMatrixWorld(true);
-    bakeClouds(mirror, now, mirrorCam, earth);
+    mapClouds(mirror);
     mirror.toneMappingExposure = 1; mirror.render(scene, mirrorCam);
     satU.squash.value = sq; satU.sdim.value = sd;
   }   // post-processing can't run inside an XR session

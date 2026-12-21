@@ -13,7 +13,7 @@ export const texReady = new Promise(r => { mgr.onLoad = r; });
 export const WMAX = 36;
 export const CLOUD_GLSL = `
   const float WMAX = ${WMAX}.;
-  uniform float wT, wOn, hasWind, baked; uniform sampler2D wind;
+  uniform float wT, wOn, hasWind, mapped; uniform sampler2D wind, cloudFrom;
   vec2 flowAt(vec2 uv){
     float lat = (uv.y - 0.5)*3.14159;
     if (hasWind > 0.5) {                                                // real GFS winds, m/s
@@ -26,10 +26,8 @@ export const CLOUD_GLSL = `
     vec2 eddy = vec2(sin(uv.y*55. + sin(uv.x*23.)*2.), cos(uv.x*41. + sin(uv.y*31.)*2.))*0.6;
     return vec2(dLon/360., 0.) + eddy*vec2(1./360., 1./180.);           // uv per hour
   }
-  float cloudAt(sampler2D t, vec2 uv){
-    if (wOn < 0.5 || baked > 0.5) return texture2D(t, uv).r;   // baked: t already holds the moved clouds (see cloudbake.js)
-    // Trace each point back along the wind for the time elapsed since the photo, and read the photo once there.
-    // One sample keeps the clouds as sharp as the photo (the old method blended two shifted copies, which blurred them).
+  // Where in the photo the cloud now over uv was: traced back along the wind for the time elapsed since the photo.
+  vec2 cloudOrigin(vec2 uv){
     // It goes in steps of two hours with a shorter last one, so it stays smooth as the clock runs. One wind field for the whole
     // way would pull the clouds into streaks, so tools/build_weather.py smooths it first. The page says the motion is simulated.
     float left = min(abs(wT), WMAX), dir = wT < 0. ? -1. : 1.;
@@ -38,12 +36,18 @@ export const CLOUD_GLSL = `
       if (left <= 0.) break;
       p -= flowAt(p)*dir*min(left, 2.); p.y = clamp(p.y, 0.002, 0.998); left -= 2.;
     }
-    return texture2D(t, p).r;   // the cloud map repeats in longitude, so no seam at the date line
+    return p;
+  }
+  // One sample keeps the clouds as sharp as the photo (the old method blended two shifted copies, which blurred them).
+  float cloudAt(sampler2D t, vec2 uv){
+    if (wOn < 0.5) return texture2D(t, uv).r;
+    // mapped: the journey has been worked out already (see cloudflow.js). The cloud map repeats in longitude, so no seam at the date line.
+    return texture2D(t, mapped > 0.5 ? uv + texture2D(cloudFrom, uv).xy : cloudOrigin(uv)).r;
   }
   float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;
 T.cloud.wrapS = THREE.RepeatWrapping;
-// What the globe and the cloud shell read their clouds from: the photo itself, or the copy of it already moved along the wind.
-export const cloudU = { value: T.cloud }, bakedU = { value: 0 };
+// How far each place's cloud has come along the wind, worked out once per change of time (cloudflow.js), and whether to use it.
+export const cloudFrom = { value: null }, cloudMapped = { value: 0 };
 // recent earthquakes, shared by the wave rings and the surface ripple: xyz = epicentre direction, w = magnitude; qa = age in seconds (-1 = unused)
 export const MAXW = 24;
 // qr = (how far the waves are drawn in degrees, their drawn speed in degrees per second)
@@ -54,7 +58,7 @@ export const quakeU = { qp: { value: Array.from({ length: MAXW }, () => new THRE
 export const QUAKE_GLSL = `
   float quakeAng(vec3 n, vec3 q){ return degrees(2.*asin(min(1., length(n - q)*0.5))); }`;
 export const earthMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: cloudU, baked: bakedU },
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom },
   vertexShader: `
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     void main(){

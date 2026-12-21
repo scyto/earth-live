@@ -44,13 +44,27 @@ srv.listen(0, '127.0.0.1', async () => {
   await step('tour on, a few seconds, tour off', async () => { await click('#tourB'); await page.waitForTimeout(5000); await click('#tourB'); });
   await step('click an earthquake in the list', async () => { if (await page.$('#qList .q')) { await click('#qList .q'); await page.waitForTimeout(1500); } });
   await step('look up a city from the built-in list', async () => { await page.fill('#city', 'Tokyo'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500); });
-  await step('clouds: moved once into a texture from afar, traced per pixel up close', async () => {
-    await click('[data-s="1"]'); await click('#tourB'); await click('#tourB');   // live, and a tour stop leaves the camera where a known view starts
-    const baked = () => page.evaluate(() => window.earthDrawn().cloudsBaked);
-    for (let i = 0; i < 12; i++) { await page.mouse.move(640, 400); await page.mouse.wheel(0, 900); await page.waitForTimeout(250); }    // all the way out
-    await page.waitForFunction(() => window.earthDrawn().cloudsBaked === true, null, { timeout: 60000 }).catch(() => { throw new Error('zoomed out, the clouds were not read from the baked texture'); });
-    for (let i = 0; i < 40 && await baked(); i++) { await page.mouse.move(640, 400); await page.mouse.wheel(0, -900); await page.waitForTimeout(400); }   // all the way in
-    if (await baked()) throw new Error('zoomed all the way in, the clouds were still read from the baked texture');
+  await step('clouds: the wind is traced once into a small map, and gives the same clouds as tracing every pixel', async () => {
+    if (!await page.evaluate(() => window.earthDrawn().cloudsMapped)) throw new Error('the clouds were traced for every pixel');
+    // Both ways worked out on this graphics card for the same places, 18 hours of wind: how far apart are the places the clouds came from?
+    const worst = await page.evaluate(async () => {
+      const [THREE, { CLOUD_GLSL, cloudFrom, cloudMapped }, { U, renderer }] = await Promise.all([import('three'), import('/layers/earth.js'), import('/core/stage.js')]);
+      const { mapClouds } = await import('/layers/cloudflow.js');
+      const was = U.wT.value; U.wT.value = 18; mapClouds(renderer);
+      const W = 256, H = 128, rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, depthBuffer: false }), px = new Float32Array(W * H * 4);
+      const mat = new THREE.ShaderMaterial({ depthTest: false, blending: THREE.NoBlending, uniforms: { wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, mapped: cloudMapped, cloudFrom },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+        fragmentShader: `varying vec2 vUv; ${CLOUD_GLSL}\n void main(){ vec2 a = texture2D(cloudFrom, vUv).xy, b = cloudOrigin(vUv) - vUv; gl_FragColor = vec4(a - b, length(b), 1.); }` });
+      const scene = new THREE.Scene(); const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false; scene.add(quad);
+      renderer.setRenderTarget(rt); renderer.render(scene, new THREE.Camera()); renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); renderer.setRenderTarget(null);
+      U.wT.value = was; let off = 0, far = 0;
+      for (let y = 0; y < H; y++) { const lat = (y + 0.5) / H * 180 - 90; if (Math.abs(lat) > 80) continue;   // degrees of arc; right by the poles a step in longitude means nothing
+        for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; off = Math.max(off, Math.hypot(px[i] * 360 * Math.cos(lat * Math.PI / 180), px[i + 1] * 180)); far = Math.max(far, px[i + 2]); } }
+      return { off, far };
+    });
+    if (!(worst.far > 0.01)) throw new Error('the clouds were not moved at all: ' + JSON.stringify(worst));
+    if (!(worst.off < 0.1)) throw new Error('the map puts clouds elsewhere than tracing each pixel does, degrees: ' + JSON.stringify(worst));
+    console.log('     largest difference ' + worst.off.toFixed(3) + ' degrees');
   });
   await step('resize the window', async () => { await page.setViewportSize({ width: 900, height: 1200 }); await page.waitForTimeout(500); });
   // Kiosk mode in a page of its own: nobody touches it, so the tour starts, the controls hide, and a newer published version reloads it.
