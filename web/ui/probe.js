@@ -1,15 +1,14 @@
 // The readout that follows the pointer: latitude, longitude, local time and what is there.
 import * as THREE from 'three';
-import { $, ago, esc } from '../core/dom.js';
+import { $, esc } from '../core/dom.js';
 import { R2D, RE, wrap } from '../core/math.js';
 import { U, camera, eyeCam, renderer } from '../core/stage.js';
-import { A, sim } from '../core/clock.js';
+import { A } from '../core/clock.js';
 import { earth } from '../layers/surface.js';
 import { satNames, satPts } from '../layers/satellites.js';
-import { quakePts, quakes } from '../layers/quakes.js';
-import { EVN, evPts, events } from '../layers/aurora.js';
 import { flight } from './tour.js';
 import { skyText } from './skyhover.js';
+import { clearMarker, markerText } from './markers.js';
 
 export const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), probe = $('probe');
 export let px = -1, py = -1, probeMoved = false, probeAt = 0, probeTxt = '';
@@ -24,32 +23,20 @@ export function hitEarth() {
   const point = _pr.at(-b - Math.sqrt(disc), new THREE.Vector3()).applyMatrix4(earth.matrixWorld);
   return { point, distance: point.distanceTo(ray.ray.origin) };
 }
-renderer.domElement.addEventListener('pointerleave', () => { px = -1; probe.style.display = 'none'; });
+renderer.domElement.addEventListener('pointerleave', () => { px = -1; clearMarker(); probe.style.display = 'none'; });
 export function updateProbe(now) {
-  if (px < 0 || flight) { probe.style.display = 'none'; return; }
+  if (px < 0 || flight) { clearMarker(); probe.style.display = 'none'; return; }
   if (now - probeAt < (probeMoved ? 33 : 150)) return;   // 30 times a second while the pointer moves, a few times a second while it rests
   probeAt = now; probeMoved = false;
   mouse.set(px / innerWidth * 2 - 1, -(py / innerHeight) * 2 + 1); ray.setFromCamera(mouse, eyeCam());
   const camD = camera.position.length();
-  let txt = '';
   const he = hitEarth();
-  if (satPts && satPts.visible) {
+  let txt = markerText(px, py);   // an earthquake or event icon comes before the satellites passing over it
+  if (!txt && satPts && satPts.visible) {
     ray.params.Points.threshold = 0.004 * camD;
-    const h = ray.intersectObject(satPts)[0];
-    if (h && (!he || h.distance < he.distance)) {
-      const p = h.point.length();
-      txt = `${esc(satNames[h.index])} · ${Math.round((p - 1) * RE).toLocaleString()} km up`;
-    }
-  }
-  if (!txt && quakePts && quakePts.visible) {
-    ray.params.Points.threshold = 0.006 * camD;
-    const h = ray.intersectObject(quakePts)[0];
-    if (h && quakes[h.index].t <= sim && (!he || h.distance < he.distance + 0.02)) { const q = quakes[h.index]; txt = `M${q.mag} · ${esc(q.place)} · ${ago(sim - q.t)} · ${q.depth} km deep`; }
-  }
-  if (!txt && evPts && evPts.visible) {
-    ray.params.Points.threshold = 0.006 * camD;
-    const h = ray.intersectObject(evPts)[0];
-    if (h && (!he || h.distance < he.distance + 0.02)) { const e = events[h.index]; txt = `${esc(e.name)} · ${esc(EVN[e.type] || e.type)} · GDACS ${esc(e.alert)}`; }
+    let h = null;   // the satellite closest to the pointer, not the one closest to the camera
+    for (const s of ray.intersectObject(satPts)) if ((!he || s.distance < he.distance) && (!h || s.distanceToRay < h.distanceToRay)) h = s;
+    if (h) txt = `${esc(satNames[h.index])} · ${Math.round((h.point.length() - 1) * RE).toLocaleString()} km up`;
   }
   if (!txt) {
     const h = he;

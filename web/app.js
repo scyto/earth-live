@@ -27,6 +27,7 @@ import { tickers } from './ui/cards.js';
 import { issPos } from './ui/overhead.js';
 import { flight, tourOn, tourUntil, follow, stepFlight, worldOf, toInertial, nextStop, lastTouch } from './ui/tour.js';
 import { updateProbe } from './ui/probe.js';
+import { drawMarker } from './ui/markers.js';
 import { skyNames } from './ui/skyhover.js';
 import { setLastQKey, hud } from './ui/hud.js';
 import './ui/here.js';
@@ -327,7 +328,7 @@ renderer.setAnimationLoop(() => {
   sendLink();
   frame++; if (now - hudAt >= 150) { hudAt = now; hud(); }   // panels a few times a second, whatever the screen's refresh rate
   drawLabels(); for (const t of tickers) t();
-  updateProbe(now);
+  updateProbe(now); drawMarker(dt);
   updateFrames(sim, speed > 1);
   mapClouds(renderer);
   if (renderer.xr.isPresenting || LIGHT) renderer.render(scene, camera); else composer.render();

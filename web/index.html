@@ -72,6 +72,7 @@ input[type=text]{width:150px;font-size:16px;border-radius:999px}
 .tag em{font-style:normal;color:var(--dim);display:block;font-size:11px;text-align:center}
 .tag.sun b{color:var(--sun)}.tag.moon b{color:#d9dde6}.tag.iss b{color:#ffe08a}.tag.q b{color:var(--quake)}.tag.city b{color:#b9ffda}.tag.ev b{color:#ffb38a}
 #probe{position:fixed;left:0;top:0;pointer-events:none;padding:6px 10px;border-radius:8px;font-size:12px;display:none;white-space:nowrap;will-change:transform;background:rgba(10,16,26,.86);backdrop-filter:none;-webkit-backdrop-filter:none}
+#probeRing{position:fixed;left:0;top:0;pointer-events:none;display:none;box-sizing:border-box;border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 6px rgba(0,0,0,.7);will-change:transform}
 #tour{position:fixed;right:20px;bottom:150px;width:320px;padding:12px 14px;display:none}
 #tour h2{margin:0 0 4px;font-size:12px;color:var(--ice);font-weight:500}
 #tour p{margin:0;font-size:16px}
@@ -104,10 +105,10 @@ body:not(.tuning) #tune .th{margin:0}
 #tune .tf button{flex:1;min-height:30px;font-size:12px}
 #holoBtn{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:10;min-height:40px;padding:0 18px;font-size:14px;font-weight:500;background:rgba(127,211,255,.18);border-color:rgba(127,211,255,.6)}
 body.holo #lkgB[aria-pressed=true]{background:rgba(127,211,255,.16);border-color:rgba(127,211,255,.55)}
-body.display #tl,body.display #tr,body.display #bot,body.display #tour,body.display #probe{display:none!important}
+body.display #tl,body.display #tr,body.display #bot,body.display #tour,body.display #probe,body.display #probeRing{display:none!important}
 body.display canvas{cursor:none}
 body.kiosk #bot,body.kiosk #probe{transition:opacity .6s}
-body.kiosk-idle #bot,body.kiosk-idle #probe{opacity:0;pointer-events:none}body.kiosk-idle,body.kiosk-idle canvas{cursor:none}
+body.kiosk-idle #bot,body.kiosk-idle #probe,body.kiosk-idle #probeRing{opacity:0;pointer-events:none}body.kiosk-idle,body.kiosk-idle canvas{cursor:none}
 body.display .tag{font-size:20px}body.display .tag em{font-size:15px}
 body.light{background:#fff}body.light #load{background:#fff}
 body.light .tag{text-shadow:none}body.light .tag b,body.light .tag em{color:#1a2233!important}
@@ -122,7 +123,7 @@ body.light #floor{display:block}
 <div id="load"><div><p id="lt">Fetching the planet…</p><div id="bar"><i></i></div></div></div>
 <div id="floor"></div>
 <div id="labels"></div>
-<div id="probe" class="panel num"></div>
+<div id="probeRing"></div><div id="probe" class="panel num"></div>
 
 <section id="tl">
   <div>

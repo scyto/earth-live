@@ -10,6 +10,7 @@ https://scyto.github.io/earth-live/
 - USGS earthquakes with simulated seismic waves
 - Aurora curtains driven by the NOAA OVATION forecast and Kp index
 - GDACS natural events, Hipparcos stars and constellation lines
+- Point at the globe to read it: an earthquake or event icon comes before any satellite passing over it, gets a ring, and the satellites right around it fade; otherwise the nearest satellite, or the place and its local sun time
 - Point at the sky to read it: the star under the pointer (name, Bayer or Flamsteed designation, magnitude) and the constellation there. 19,054 stars are drawn, down to magnitude 7.1; 3,469 of them have a name or designation
 - A dim Milky Way behind the stars, from NASA's all-sky map of 1.7 billion Gaia stars, placed by true sky coordinates (desktops with a tall screen get a 16384-pixel map, 47 MB, unsoftened, loaded after the globe is showing; other desktops an 8192-pixel one; phones and small graphics cards the 4096-pixel one; `?mwmap=4096`, `8192` or `16384` picks by hand, `?mw=` sets its brightness, 0.22 by default). Stars, the Milky Way and the Sun are placed by direction alone, so the sky is true to the view's 32 degree field at any zoom
 - Time controls, a 24-hour replay, a camera tour, and "light up a city"
