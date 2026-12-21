@@ -45,7 +45,7 @@ jobs:
       - name: Every name is defined or imported
         run: npm install --no-save eslint@9 globals && npx eslint -c tests/eslint.config.mjs web
       - name: Feed converter tests
-        run: node --test tests/test_feeds.mjs tests/test_astro.mjs tests/test_snapshot.mjs
+        run: node --test tests/test_feeds.mjs tests/test_astro.mjs tests/test_snapshot.mjs tests/test_skynames.mjs
       - name: Install headless Chromium
         run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: Load the page in its three modes

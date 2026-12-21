@@ -9,6 +9,7 @@ import { satNames, satPts } from '../layers/satellites.js';
 import { quakePts, quakes } from '../layers/quakes.js';
 import { EVN, evPts, events } from '../layers/aurora.js';
 import { flight } from './tour.js';
+import { skyText } from './skyhover.js';
 
 export const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), probe = $('probe');
 export let px = -1, py = -1, probeMoved = false, probeAt = 0, probeTxt = '';
@@ -60,6 +61,7 @@ export function updateProbe(now) {
       txt = `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'} · ${ph} · sun time ${String(Math.floor(sh)).padStart(2, '0')}:${String(Math.floor(sh % 1 * 60)).padStart(2, '0')}`;
     }
   }
+  if (!txt && !he) txt = esc(skyText(ray.ray.direction));   // off the globe: the star or constellation there
   if (!txt) { probe.style.display = 'none'; return; }
   if (txt !== probeTxt) probe.innerHTML = probeTxt = txt;
   probe.style.display = 'block'; probe.style.transform = `translate3d(${px + 14}px,${py + 14}px,0)`;   // moved by the compositor: no page layout
