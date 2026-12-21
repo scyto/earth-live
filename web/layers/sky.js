@@ -73,7 +73,7 @@ export function buildStars(arr, lines) {
 // The Milky Way: NASA's all-sky map of 1.7 billion Gaia stars (the bright ones are left out; ours are drawn as points on top).
 // It is a plain right ascension / declination map, so each pixel's own sky direction picks its place in the picture.
 // Kept dim on purpose: next to a sunlit Earth the real Milky Way would be far too faint to see at all.
-export const MW_GAIN = qnum('mw', 0.3);
+export const MW_GAIN = qnum('mw', 0.22);
 export const mwU = { ...starU, map: { value: null }, map2: { value: null }, gain: { value: 0 } };
 export let milky = null, mwWant = 1;
 export const setMwWant = v => { mwWant = v; };

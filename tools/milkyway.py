@@ -8,7 +8,7 @@ ones, plate carree, right ascension / declination, centred on 0 h with right asc
     pip install OpenEXR numpy pillow
     python3 tools/milkyway.py milkyway_2020_4k.exr web/tex/milkyway_4096.jpg
     python3 tools/milkyway.py milkyway_2020_8k.exr web/tex/milkyway_8192.jpg 0.7 78
-    python3 tools/milkyway.py milkyway_2020_16k.exr web/tex/milkyway_16384.jpg 0.7 74 halves    (writes _0.jpg and _1.jpg)
+    python3 tools/milkyway.py milkyway_2020_16k.exr web/tex/milkyway_16384.jpg 0 78 halves    (writes _0.jpg and _1.jpg)
 
 The picture is only re-toned, never moved: a little brighter, the faint all-sky haze of stars taken off so
 empty sky stays black, then stored as sRGB. The page dims it further (?mw= sets that).
