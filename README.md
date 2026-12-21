@@ -2,6 +2,8 @@
 
 A live, interactive 3D Earth in the browser, built with Three.js.
 
+https://scyto.github.io/earth-live/
+
 - Sun and Moon positions computed from the clock, so the day/night line is accurate
 - About 15,000 active satellites propagated live in the browser (SGP4) from CelesTrak orbital elements, with the ISS orbit drawn in
 - Clouds from NASA VIIRS (NOAA-20) satellite imagery, drifting on NOAA GFS winds
