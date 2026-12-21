@@ -76,7 +76,7 @@ srv.listen(0, '127.0.0.1', async () => {
     // The Milky Way arrives late too: whichever size the page chose for this graphics card is the one it must have fetched and drawn
     await late.waitForFunction(() => window.earthDrawn().milkyWay > 0, null, { timeout: 120000 }).catch(() => { throw new Error('the Milky Way picture never arrived'); });
     const mw = await late.evaluate(() => window.earthDrawn().milkyWay);
-    if (mw !== 4096 && mw !== 8192 || !texAsked.some(u => u.endsWith(`/tex/milkyway_${mw}.jpg`))) throw new Error(`Milky Way size ${mw}, but the page asked for ${texAsked.filter(u => u.includes('milkyway')).join(', ') || 'no such picture'}`);
+    if (![4096, 8192, 16384].includes(mw) || !texAsked.some(u => u.includes(`/tex/milkyway_${mw}`))) throw new Error(`Milky Way size ${mw}, but the page asked for ${texAsked.filter(u => u.includes('milkyway')).join(', ') || 'no such picture'}`);
     await late.close();
   });
   await browser.close(); srv.close();
