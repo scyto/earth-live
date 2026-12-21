@@ -25,6 +25,11 @@ class CloudFrames(unittest.TestCase):
         F = cf.fill_gaps(D)
         self.assertIn(F[1, 0, 0], (10, 30)); self.assertEqual(F[2, 1, 1], 20); self.assertTrue((F[:, 3, 3] == 0).all())
 
+    def test_a_long_gap_is_filled_from_both_ends(self):
+        D = np.array([10, np.nan, np.nan, np.nan, 50], np.float32).reshape(5, 1, 1)
+        F = cf.fill_gaps(D).ravel().tolist()
+        self.assertEqual([F[0], F[1], F[3], F[4]], [10, 10, 50, 50]); self.assertIn(F[2], (10, 50))
+
     def test_night_cooling_is_not_cloud_and_a_cold_top_is(self):
         land = np.zeros((128, 256), bool); land[:, 96:224] = True
         D = np.full((24, 128, 256), 90, np.float32); D[:, land] = 70

@@ -67,12 +67,13 @@ def regrid(d, lat, w, h):
 
 def fill_gaps(D):
     """Where one hour has a hole, use the nearest hour that saw the place; where none did, call it warm (clear)."""
+    seen = ~np.isnan(D)                       # what was really observed: a filled hour is never a source for another
     for k in range(len(D)):
         for off in sorted(range(-len(D) + 1, len(D)), key=abs):
             if not 0 <= k + off < len(D) or off == 0: continue
             hole = np.isnan(D[k])
             if not hole.any(): break
-            D[k][hole] = D[k + off][hole]
+            use = hole & seen[k + off]; D[k][use] = D[k + off][use]
     D[np.isnan(D)] = 0
     return D
 
