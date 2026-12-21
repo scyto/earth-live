@@ -5,7 +5,7 @@ import { DPR, LIGHT, U, eyeCam, renderer, root, spin } from '../core/stage.js';
 import { aniso, tex } from '../core/loading.js';
 import { layerOn } from '../core/state.js';
 import { speed } from '../core/clock.js';
-import { CLOUD_GLSL, T, earthMat, quakeU, cloudFrom, cloudMapped } from './earth.js';
+import { CLOUD_GLSL, T, earthMat, quakeU, cloudFrom, cloudMapped, frameU } from './earth.js';
 
 // The shipped day map is about 10 km per pixel. Once the view is closer than that can show, the page fetches only the
 // 16 NASA Blue Marble tiles (512 px each, up to about 500 m per pixel) that cover what is on screen, paints them into
@@ -88,19 +88,19 @@ export const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthM
 spin.add(earth);
 
 export const cloudMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom }, transparent: true, depthWrite: false,
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom, ...frameU }, transparent: true, depthWrite: false,
   vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
     void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `uniform sampler2D cloud; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;
     ${CLOUD_GLSL}
     void main(){
-      float a = cloudK(cloudAt(cloud, vUv));
+      float thick = cloudAt(cloud, vUv), a = cloudK(thick);
       vec3 N = normalize(vN); float mu = dot(N, normalize(sun));
       float lit = smoothstep(-0.12, 0.3, mu);
       vec3 sunCol = mix(vec3(1.0,0.5,0.28), vec3(1.0), smoothstep(-0.02, 0.16, mu));
       vec3 V = normalize(cameraPosition - vP);
       float edge = smoothstep(0.0, 0.3, dot(N, V));
-      gl_FragColor = vec4(sunCol*lit*(0.66 + 0.24*a) + vec3(0.006,0.010,0.020), a*cOn*mix(0.4, 0.97, edge));
+      gl_FragColor = vec4(sunCol*lit*(0.58 + 0.16*a + 0.20*thick) + vec3(0.006,0.010,0.020), a*cOn*mix(0.4, 0.97, edge));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`

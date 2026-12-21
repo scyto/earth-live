@@ -41,6 +41,12 @@ jobs:
         run: |
           python -m pip install --quiet numpy pillow eccodes
           python tools/build_weather.py web
+      - name: Build the last day of hourly cloud pictures
+        # Needs NOAA's public satellite archive. Without it the page moves the daily photo along the wind through the replay.
+        continue-on-error: true
+        run: |
+          python -m pip install --quiet scipy h5py
+          python tools/build_cloud_frames.py web
       - uses: actions/setup-node@v4
         with:
           node-version: 22

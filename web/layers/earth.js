@@ -11,9 +11,11 @@ export const texReady = new Promise(r => { mgr.onLoad = r; });
 // Hours: the furthest the clouds are moved from where the photo shows them. The photos are 12 to 30 hours old when shown, so
 // this has to cover that age for the clouds to keep moving through the whole 24-hour replay, right up to now.
 export const WMAX = 36;
+const EDGE = [60, 68];   // latitudes between which the hourly pictures give way to the daily photo, as in tools/build_cloud_frames.py
 export const CLOUD_GLSL = `
   const float WMAX = ${WMAX}.;
   uniform float wT, wOn, hasWind, mapped; uniform sampler2D wind, cloudFrom;
+  uniform float frOn; uniform sampler2D frA, frB; uniform vec3 frT;   // hourly pictures: hours since frA, hours until frB, share of frB
   vec2 flowAt(vec2 uv){
     float lat = (uv.y - 0.5)*3.14159;
     if (hasWind > 0.5) {                                                // real GFS winds, m/s
@@ -26,11 +28,11 @@ export const CLOUD_GLSL = `
     vec2 eddy = vec2(sin(uv.y*55. + sin(uv.x*23.)*2.), cos(uv.x*41. + sin(uv.y*31.)*2.))*0.6;
     return vec2(dLon/360., 0.) + eddy*vec2(1./360., 1./180.);           // uv per hour
   }
-  // Where in the photo the cloud now over uv was: traced back along the wind for the time elapsed since the photo.
-  vec2 cloudOrigin(vec2 uv){
+  // Where the cloud now over uv was "hours" ago: traced back along the wind.
+  vec2 cloudOrigin(vec2 uv, float hours){
     // It goes in steps of two hours with a shorter last one, so it stays smooth as the clock runs. One wind field for the whole
     // way would pull the clouds into streaks, so tools/build_weather.py smooths it first. The page says the motion is simulated.
-    float left = min(abs(wT), WMAX), dir = wT < 0. ? -1. : 1.;
+    float left = min(abs(hours), WMAX), dir = hours < 0. ? -1. : 1.;
     vec2 p = uv;
     for (int i = 0; i < ${Math.ceil(WMAX / 2)}; i++) {
       if (left <= 0.) break;
@@ -38,16 +40,24 @@ export const CLOUD_GLSL = `
     }
     return p;
   }
+  float frHours(float h){ return abs(h) < 1. ? 1. : h; }   // between two pictures an hour apart: the wind of that hour, whatever the minute
   // One sample keeps the clouds as sharp as the photo (the old method blended two shifted copies, which blurred them).
   float cloudAt(sampler2D t, vec2 uv){
-    if (wOn < 0.5) return texture2D(t, uv).r;
-    // mapped: the journey has been worked out already (see cloudflow.js). The cloud map repeats in longitude, so no seam at the date line.
-    return texture2D(t, mapped > 0.5 ? uv + texture2D(cloudFrom, uv).xy : cloudOrigin(uv)).r;
+    // Two journeys: since the daily photo was taken, and per hour since the last hourly picture. mapped: they have been worked
+    // out already (see cloudflow.js). The cloud maps repeat in longitude, so there is no seam at the date line.
+    vec4 go = vec4(0.);
+    if (wOn > 0.5) go = mapped > 0.5 ? texture2D(cloudFrom, uv) : vec4(cloudOrigin(uv, wT) - uv, frOn > 0.5 ? (cloudOrigin(uv, frHours(frT.x)) - uv)/frHours(frT.x) : vec2(0.));
+    float c = texture2D(t, uv + go.xy).r;
+    if (frOn < 0.5) return c;
+    float hour = mix(texture2D(frA, uv + go.zw*frT.x).r, texture2D(frB, uv - go.zw*frT.y).r, frT.z);
+    return mix(hour, c, smoothstep(${EDGE[0]}., ${EDGE[1]}., abs(uv.y - 0.5)*180.));   // the daily photo towards the poles, where these satellites do not see
   }
   float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;
 T.cloud.wrapS = THREE.RepeatWrapping;
 // How far each place's cloud has come along the wind, worked out once per change of time (cloudflow.js), and whether to use it.
 export const cloudFrom = { value: null }, cloudMapped = { value: 0 };
+// The hourly cloud pictures on show (cloudframes.js sets them; without any, the daily photo covers the whole globe).
+export const frameU = { frOn: { value: 0 }, frA: { value: null }, frB: { value: null }, frT: { value: new THREE.Vector3() } };
 // recent earthquakes, shared by the wave rings and the surface ripple: xyz = epicentre direction, w = magnitude; qa = age in seconds (-1 = unused)
 export const MAXW = 24;
 // qr = (how far the waves are drawn in degrees, their drawn speed in degrees per second)
@@ -58,7 +68,7 @@ export const quakeU = { qp: { value: Array.from({ length: MAXW }, () => new THRE
 export const QUAKE_GLSL = `
   float quakeAng(vec3 n, vec3 q){ return degrees(2.*asin(min(1., length(n - q)*0.5))); }`;
 export const earthMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom },
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom, ...frameU },
   vertexShader: `
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     void main(){

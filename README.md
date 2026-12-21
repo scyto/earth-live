@@ -6,7 +6,7 @@ https://scyto.github.io/earth-live/
 
 - Sun and Moon positions computed from the clock, so the day/night line is accurate
 - About 15,000 active satellites propagated live in the browser (SGP4) from CelesTrak orbital elements, with the ISS orbit drawn in
-- Clouds from NASA VIIRS (NOAA-20) satellite imagery, drifting on NOAA GFS winds (simulated motion, through the whole 24-hour replay; the photos are 12 to 30 hours old, and the winds are smoothed so the clouds keep their shapes that long)
+- Real clouds, one picture an hour for the last day (NOAA GMGSI infrared, five geostationary satellites), so the 24-hour replay shows storms turning and growing as they did. Between two pictures, and from the newest one up to now, the clouds are carried along NOAA GFS winds (simulated, and labelled so on screen). Towards the poles, which those satellites do not see, and wherever the hourly pictures are missing, the clouds are NASA VIIRS (NOAA-20) daily photos carried on the same winds
 - USGS earthquakes with simulated seismic waves
 - Aurora curtains driven by the NOAA OVATION forecast and Kp index
 - GDACS natural events, Hipparcos stars and constellation lines
@@ -83,6 +83,8 @@ If the page is embedded somewhere that blocks outside requests, it shows the shi
 ## Fresh clouds and winds
 
 Every 3 hours the publish workflow runs `tools/build_weather.py`, which fetches the newest three daily VIIRS (NOAA-20) mosaics from NASA GIBS and the newest GFS run from NOAA NOMADS, rebuilds `tex/clouds_live.jpg`, `tex/wind.png` and `data/weather.json`, and publishes the site with them. Nothing is committed back to the repository. If NASA or NOAA does not answer, that file is published as it was, and the on-screen note still says how old the cloud picture is.
+
+The workflow then runs `tools/build_cloud_frames.py`, which fetches the last 25 or so hourly NOAA GMGSI longwave infrared mosaics (public on AWS), turns temperature into cloud and writes them to `tex/cloudframes/` (about 12 MB; the page fetches only the newest, about 1.5 MB, until a replay starts). Infrared barely sees low cloud, because it is almost as warm as the sea, so low decks look faint. To have the hourly clouds in a local copy: `pip install numpy pillow scipy h5py && python3 tools/build_cloud_frames.py web`. They are not kept in the repository, and without them the page carries the daily photo along the wind through the whole replay.
 
 The same workflow runs `tools/build_snapshot.mjs`, which refreshes the data the page starts from (`data/live.json` and the orbit file `data/active.txt`) using the page's own converter in `web/feeds.js`. The page still fetches newer data itself once it is open; the snapshot is what shows in the first second and when a source cannot be reached. `live.json` is only replaced when every one of its feeds answered, so it never mixes new and old data under one time. To refresh a local copy: `node tools/build_snapshot.mjs`.
 
@@ -200,12 +202,12 @@ The libraries in `web/lib` are copies, so the page needs no build step and no pa
 
 ## Roadmap
 
-1. A 24-hour history of real cloud pictures, so the replay shows how clouds really moved instead of a simulation (the picture and winds themselves are now rebuilt every 3 hours)
-2. Rain, snow and temperature layers
+1. Rain, snow and temperature layers
 
 ## Data and asset credits
 
 - Imagery and clouds: NASA (VIIRS on NOAA-20 via GIBS, Blue Marble)
+- Hourly clouds: NOAA GMGSI, the global mosaic of geostationary satellite imagery, through the NOAA Open Data Dissemination program (NOAA does not endorse this project)
 - Orbits: CelesTrak
 - Earthquakes and shaking maps (ShakeMap intensity contours): USGS
 - Place lookup: OpenStreetMap Nominatim (data © OpenStreetMap contributors), Open-Meteo geocoding (GeoNames)
