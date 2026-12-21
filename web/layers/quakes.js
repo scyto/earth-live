@@ -72,6 +72,7 @@ export function wantShake(q) {
     for (const x of quakes) if (x.id === q.id) { x.shake = k.obj; x.reachSM = k.reach; }
   })().catch(err => console.warn(`[earth-live] no ShakeMap contours for ${q.id}: ${err.message}`)).finally(() => { shakeBusy--; k.done = true; });
 }
+export const quakeSize = mag => 2 + Math.pow(Math.max(mag - 2, 0), 1.5) * 2.2;   // screen pixels across, as the shader below draws it
 export function buildQuakes(list) {
   quakes = list.map(q => ({ lon: q[0], lat: q[1], depth: q[2], mag: q[3], t: q[4], place: q[5], alert: q[6], tsunami: q[7], id: q[8], sm: q[9], v: llv(q[1], q[0], 1.003) }));
   for (const q of quakes) { const k = shakes[q.id]; if (k && k.obj) { q.shake = k.obj; q.reachSM = k.reach; } }   // keep maps already loaded
@@ -89,7 +90,7 @@ export function buildQuakes(list) {
         float facing = step(0., dot(n, normalize(-mv.xyz)) + 0.05);
         if (age < 0. || facing < .5) { gl_Position = vec4(2.,2.,2.,1.); return; }
         gl_Position = projectionMatrix*mv;
-        gl_PointSize = (2. + pow(max(mag - 2., 0.), 1.5)*2.2)*px;
+        gl_PointSize = (2. + pow(max(mag - 2., 0.), 1.5)*2.2)*px;   // as quakeSize()
         float h = age/3600.;
         vC = h < 1. ? vec3(1.,.25,.15) : h < 24. ? vec3(1.,.45,.25) : h < 72. ? vec3(1.,.65,.3) : vec3(.9,.75,.45);
         vA = h < 24. ? 1.4 : h < 72. ? .7 : .35;

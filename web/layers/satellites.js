@@ -6,7 +6,8 @@ import { DPR, HOLO, LIGHT, root, spin, U } from '../core/stage.js';
 import { sim, speed } from '../core/clock.js';
 import { layerOn } from '../core/state.js';
 
-export const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 } };
+export const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 },
+  hush: { value: new THREE.Vector3() }, hushK: { value: new THREE.Vector2(1, 0.15) } };   // satellites fade around the icon being pointed at (ui/markers.js): its place on the screen and how much; the screen's shape and the radius
 export let satPts = null, satNames = [], satKinds = [], issIdx = -1, issInfo = null, satBusy = false, satN = 0;
 export const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: LIGHT ? 0xc76a00 : 0xffd479, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
 issRing.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
@@ -23,7 +24,7 @@ worker.onmessage = e => {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 8);
     satPts = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: satU, transparent: true, depthWrite: false, blending: LIGHT ? THREE.NormalBlending : THREE.AdditiveBlending,
-      vertexShader: `attribute float kind; attribute vec3 posB; uniform vec3 sun; uniform float px, squash, rs, sdim, pull, f; varying vec3 vC; varying float vA;
+      vertexShader: `attribute float kind; attribute vec3 posB; uniform vec3 sun; uniform float px, squash, rs, sdim, pull, f; uniform vec3 hush; uniform vec2 hushK; varying vec3 vC; varying float vA;
         void main(){
           float la = length(position), lb = length(posB);
           if (la < 0.7 || lb < 0.7) { gl_Position = vec4(2.,2.,2.,1.); return; }
@@ -36,6 +37,7 @@ worker.onmessage = e => {
           vC = kind < .5 ? vec3(.95,.97,1.) : kind < 1.5 ? vec3(.55,.7,1.) : kind < 2.5 ? vec3(.8,.6,1.) : kind < 3.5 ? vec3(1.,.84,.45) : vec3(.5,1.,.85);
           vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45)*sdim;   // dimmer in the hologram, where thousands of out-of-focus dots turn into haze
           gl_Position = projectionMatrix*viewMatrix*w;
+          if (hush.z > 0. && (kind < 2.5 || kind > 3.5)) vA *= 1. - hush.z*(1. - smoothstep(hushK.y*0.6, hushK.y, length((gl_Position.xy/gl_Position.w - hush.xy)*vec2(hushK.x, 1.))));
           gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px;
         }`,
       fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = ${LIGHT ? 'vec4(mix(vec3(.12,.3,.75), vC*.6, .35), clamp(vA*1.6, 0., .9)*(1. - r))' : 'vec4(vC*vA*(1. - r), 1.)'}; }`

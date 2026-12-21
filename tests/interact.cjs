@@ -33,6 +33,24 @@ srv.listen(0, '127.0.0.1', async () => {
     for (let i = 0; i < 24 && !seen; i++) { await page.mouse.move(1190 + i % 3 * 20, 470 + i * 11); seen = await page.waitForFunction(() => { const t = document.querySelector('#probe').textContent; return /constellation$|magnitude/.test(t) && t; }, null, { timeout: 2000 }).then(h => h.jsonValue(), () => ''); }
     if (!/^[A-Z][a-z]+( [A-Z][a-z]+)? · constellation$/.test(seen) && !/magnitude .*in [A-Z]/.test(seen)) throw new Error('no star or constellation named under the pointer: ' + JSON.stringify(seen));
   });
+  await step('pointer over an event icon with a satellite right in front of it: the icon is named and ringed', async () => {
+    await click('[data-s="0"]');   // paused, so nothing moves under the pointer
+    const spot = await page.evaluate(async () => {
+      const [{ events }, { satPts }, { spin, camera }, { occluded }, THREE] = await Promise.all([import('/layers/aurora.js'), import('/layers/satellites.js'), import('/core/stage.js'), import('/ui/labels.js'), import('three')]);
+      for (const e of events) {
+        const w = spin.localToWorld(e.v.clone()); if (occluded(w)) continue;
+        const p = w.clone().project(camera), x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight;
+        if (document.elementFromPoint(x, y)?.tagName !== 'CANVAS' || Math.hypot(x - innerWidth / 2, y - innerHeight / 2) > 250) continue;
+        const s = spin.worldToLocal(w.lerp(camera.getWorldPosition(new THREE.Vector3()), 0.05)); s.toArray(satPts.geometry.attributes.position.array, 0);   // on the line from the eye to the icon
+        return { x, y, name: e.name };
+      }
+    });
+    if (!spot) throw new Error('no event icon in view to point at');
+    await page.mouse.move(spot.x + 3, spot.y); await page.mouse.move(spot.x + 1, spot.y);
+    await page.waitForFunction(() => /GDACS|km deep/.test(document.querySelector('#probe').textContent) && document.querySelector('#probeRing').style.display === 'block', null, { timeout: 30000 })
+      .catch(async () => { throw new Error(`pointing at ${spot.name} says: ${await page.textContent('#probe')}`); });
+    await click('[data-s="1"]');
+  });
   await step('drag and zoom', async () => { await page.mouse.down(); await page.mouse.move(760, 430, { steps: 6 }); await page.mouse.up(); await page.mouse.wheel(0, -600); await page.waitForTimeout(800); });
   await step('layer switches off and on', async () => { await click('#layB'); const n = await page.$$eval('#layers button[data-l]', b => b.length); if (!n) throw new Error('no layer switches'); for (let i = 1; i <= n; i++) { await click(`#layers button[data-l]:nth-of-type(${i})`); await page.waitForTimeout(80); await click(`#layers button[data-l]:nth-of-type(${i})`); } });
   await step('replay speeds, pause, back to live', async () => { for (const s of ['60', '900', '3600', '0', '1']) { await click(`[data-s="${s}"]`); await page.waitForTimeout(400); }

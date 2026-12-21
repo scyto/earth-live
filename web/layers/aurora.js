@@ -95,6 +95,7 @@ function makeCurtains(pos, att, idx, hgt, kp) {
   spin.add(curtains);
 }
 export const EVN = { FL: 'Flood', WF: 'Wildfire', TC: 'Tropical cyclone', VO: 'Volcano', DR: 'Drought' };
+export const EVENT_SIZE = 7;   // screen pixels across
 export function buildEvents(list) {
   events = list.map(e => ({ type: e[0], name: e[1], alert: e[2], lon: e[3], lat: e[4], v: llv(e[4], e[3], 1.004) }));
   const pos = new Float32Array(events.length * 3), c = new Float32Array(events.length * 3);
@@ -104,7 +105,7 @@ export function buildEvents(list) {
   evPts = new THREE.Points(g, new THREE.ShaderMaterial({
     uniforms: { px: { value: DPR } }, transparent: true, depthWrite: false,
     vertexShader: `attribute vec3 color; uniform float px; varying vec3 vC; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vec3 n = normalize(mat3(modelViewMatrix)*position);
-      if (dot(n, normalize(-mv.xyz)) < 0.) { gl_Position = vec4(2.,2.,2.,1.); return; } vC = color; gl_Position = projectionMatrix*mv; gl_PointSize = 7.*px; }`,
+      if (dot(n, normalize(-mv.xyz)) < 0.) { gl_Position = vec4(2.,2.,2.,1.); return; } vC = color; gl_Position = projectionMatrix*mv; gl_PointSize = ${EVENT_SIZE}.*px; }`,
     fragmentShader: `varying vec3 vC; void main(){ vec2 d = abs(gl_PointCoord - .5); float r = d.x + d.y; if (r > .5) discard; gl_FragColor = vec4(vC*(r > .36 ? 1.1 : .45), r > .36 ? 1. : .6); }`
   }));
   spin.add(evPts);
