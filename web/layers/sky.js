@@ -23,7 +23,9 @@ export const starU = { px: { value: DPR }, plane: { value: HOLO ? 1.5 : 0 }, sky
 export const STAR_PROJ = `uniform float plane, skyK; varying float vK;
   vec4 starPos(vec3 p){
     vK = 1.;
-    if (plane <= 0.) return projectionMatrix*modelViewMatrix*vec4(p,1.);
+    // Stars are at infinity: only the direction counts, never where the viewer stands. Leaving the viewer's position out keeps
+    // every star, pattern line and Milky Way pixel on its true bearing (a shell centred on the globe was up to 0.9 degrees off).
+    if (plane <= 0.) return projectionMatrix*vec4(mat3(viewMatrix)*(mat3(modelMatrix)*p), 1.);
     mat3 R = mat3(viewMatrix);                        // viewer's orientation; shared by every view of the light field
     vec3 d = R*normalize(mat3(modelMatrix)*p);        // star direction as the viewer sees it
     if (d.z > -0.08) { vK = 0.; d.z = -0.08; }        // behind the viewer: dropped
