@@ -62,6 +62,7 @@ srv.listen(0, '127.0.0.1', async () => {
   await step('a layer switched off before its data arrives stays off', async () => {
     const late = await browser.newPage({ viewport: { width: 1280, height: 800 } }); late.on('pageerror', e => errors.push('late: ' + e.message));
     await late.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
+    const texAsked = []; late.on('request', r => { if (r.url().includes('/tex/')) texAsked.push(r.url()); });
     let release; const held = new Promise(r => { release = r; });
     await late.route(u => /\/data\/(active\.txt|stars\.json)$/.test(u.pathname), async r => { await held; await r.continue(); });
     await late.goto('http://127.0.0.1:' + srv.address().port + '/', { waitUntil: 'commit', timeout: 120000 });
@@ -72,6 +73,10 @@ srv.listen(0, '127.0.0.1', async () => {
     await late.waitForTimeout(1500);
     const drawn = await late.evaluate(() => window.earthDrawn());
     if (drawn.satellites !== false || drawn.starPatterns !== false) throw new Error('expected both to exist and be hidden: ' + JSON.stringify(drawn));
+    // The Milky Way arrives late too: whichever size the page chose for this graphics card is the one it must have fetched and drawn
+    await late.waitForFunction(() => window.earthDrawn().milkyWay > 0, null, { timeout: 120000 }).catch(() => { throw new Error('the Milky Way picture never arrived'); });
+    const mw = await late.evaluate(() => window.earthDrawn().milkyWay);
+    if (mw !== 4096 && mw !== 8192 || !texAsked.some(u => u.endsWith(`/tex/milkyway_${mw}.jpg`))) throw new Error(`Milky Way size ${mw}, but the page asked for ${texAsked.filter(u => u.includes('milkyway')).join(', ') || 'no such picture'}`);
     await late.close();
   });
   await browser.close(); srv.close();

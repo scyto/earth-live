@@ -14,7 +14,7 @@ import { sim, speed, A, setSim, setAstro } from './core/clock.js';
 import { T, texReady, WMAX, MAXW, quakeU, cloudU, bakedU } from './layers/earth.js';
 import { updateDetail, earth, clouds } from './layers/surface.js';
 import { bakeClouds, BAKE_IN_HOLOGRAM } from './layers/cloudbake.js';
-import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, mwU, milky, constel } from './layers/sky.js';
+import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, MW_SIZE, mwU, milky, constel } from './layers/sky.js';
 import { satU, worker, requestSats, satPts } from './layers/satellites.js';
 import { quakes, quakePts, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
 import { aurora, events, setAuroraKp, buildAurora, buildEvents } from './layers/aurora.js';
@@ -111,7 +111,7 @@ function stampLive() {
 const feedState = {}; window.earthFeeds = feedState;
 // For the console and the tests: whether the layers that arrive after the page opens exist yet (null if not) and are being drawn.
 // cloudsBaked: the clouds are being read from the texture they were moved into once, not traced along the wind per pixel.
-window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsBaked: bakedU.value === 1 });
+window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsBaked: bakedU.value === 1, milkyWay: milky ? MW_SIZE : 0 });
 const srv = { on: false, down: false, due: 0, feeds: {} };   // the local data server, when this page is served by one
 const feedStore = { c: null,
   async open() { try { this.c = this.c || await caches.open('earth-live-feeds-v1'); } catch (e) { this.c = null; } return this.c; },
