@@ -32,6 +32,7 @@ export const STAR_PROJ = `uniform float plane, skyK; varying float vK;
     vec3 q = vec3(d.xy*(skyK/-d.z), -plane);          // skyK sets how wide a patch of sky fills the frame
     return projectionMatrix*viewMatrix*vec4(q*R, 1.); // q*R = transpose(R)*q: the backdrop always faces the viewer, like a skybox
   }`;
+export let starDir = null, starMag = null;   // each drawn star's direction (unit vector, sky frame) and magnitude, for the pointer readout
 export function buildStars(arr, lines) {
   const n = arr.length / 4, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mag = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -41,6 +42,7 @@ export function buildStars(arr, lines) {
     const c = t < 0.4 ? [0.75 + t * 0.5, 0.85 + t * 0.3, 1] : t < 1.2 ? [1, 1 - (t - 0.4) * 0.25, 1 - (t - 0.4) * 0.6] : [1, 0.8 - (t - 1.2) * 0.2, 0.52 - (t - 1.2) * 0.2];
     col.set(c, i * 3);
   }
+  starDir = pos.map(v => v / 900); starMag = mag;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('mag', new THREE.BufferAttribute(mag, 1));
   starGroup.add(new THREE.Points(g, new THREE.ShaderMaterial({

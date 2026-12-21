@@ -31,7 +31,7 @@ export const CLOUD_GLSL = `
     // Trace each point back along the wind for the time elapsed since the photo, and read the photo once there.
     // One sample keeps the clouds as sharp as the photo (the old method blended two shifted copies, which blurred them).
     // It goes in steps of two hours with a shorter last one, so it stays smooth as the clock runs. One wind field for the whole
-    // way stretches the clouds more the longer it runs, most of all near the poles; the page says the motion is simulated.
+    // way would pull the clouds into streaks, so tools/build_weather.py smooths it first. The page says the motion is simulated.
     float left = min(abs(wT), WMAX), dir = wT < 0. ? -1. : 1.;
     vec2 p = uv;
     for (int i = 0; i < ${Math.ceil(WMAX / 2)}; i++) {

@@ -26,6 +26,7 @@ import { tickers } from './ui/cards.js';
 import { issPos } from './ui/overhead.js';
 import { flight, tourOn, tourUntil, follow, stepFlight, worldOf, toInertial, nextStop, lastTouch } from './ui/tour.js';
 import { updateProbe } from './ui/probe.js';
+import { skyNames } from './ui/skyhover.js';
 import { setLastQKey, hud } from './ui/hud.js';
 import './ui/here.js';
 import './modes/holo.js';
@@ -113,7 +114,7 @@ function stampLive() {
 const feedState = {}; window.earthFeeds = feedState;
 // For the console and the tests: whether the layers that arrive after the page opens exist yet (null if not) and are being drawn.
 // cloudsBaked: the clouds are being read from the texture they were moved into once, not traced along the wind per pixel.
-window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsBaked: bakedU.value === 1, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0 });
+window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsBaked: bakedU.value === 1, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0, skyNames });
 const srv = { on: false, down: false, due: 0, feeds: {} };   // the local data server, when this page is served by one
 const feedStore = { c: null,
   async open() { try { this.c = this.c || await caches.open('earth-live-feeds-v1'); } catch (e) { this.c = null; } return this.c; },
