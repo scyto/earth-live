@@ -23,7 +23,9 @@ export const starU = { px: { value: DPR }, plane: { value: HOLO ? 1.5 : 0 }, sky
 export const STAR_PROJ = `uniform float plane, skyK; varying float vK;
   vec4 starPos(vec3 p){
     vK = 1.;
-    if (plane <= 0.) return projectionMatrix*modelViewMatrix*vec4(p,1.);
+    // Stars are at infinity: only the direction counts, never where the viewer stands. Leaving the viewer's position out keeps
+    // every star, pattern line and Milky Way pixel on its true bearing (a shell centred on the globe was up to 0.9 degrees off).
+    if (plane <= 0.) return projectionMatrix*vec4(mat3(viewMatrix)*(mat3(modelMatrix)*p), 1.);
     mat3 R = mat3(viewMatrix);                        // viewer's orientation; shared by every view of the light field
     vec3 d = R*normalize(mat3(modelMatrix)*p);        // star direction as the viewer sees it
     if (d.z > -0.08) { vK = 0.; d.z = -0.08; }        // behind the viewer: dropped
@@ -70,32 +72,48 @@ export function buildStars(arr, lines) {
 // It is a plain right ascension / declination map, so each pixel's own sky direction picks its place in the picture.
 // Kept dim on purpose: next to a sunlit Earth the real Milky Way would be far too faint to see at all.
 export const MW_GAIN = qnum('mw', 0.3);
-export const mwU = { ...starU, map: { value: null }, gain: { value: 0 } };
+export const mwU = { ...starU, map: { value: null }, map2: { value: null }, gain: { value: 0 } };
 export let milky = null, mwWant = 1;
 export const setMwWant = v => { mwWant = v; };
-// Two sizes of the same picture. The large one is 128 MB once unpacked on the graphics card, so phones and cards that
-// cannot hold a picture that wide get the small one; ?mwmap=4096 or 8192 picks one by hand.
+// Three sizes of the same picture. On the graphics card the 8192 one takes 128 MB and the 16384 one 512 MB, so each device gets
+// the largest that suits it: phones and tablets 4096, desktops 8192, and desktops with a tall screen and enough memory 16384
+// (sent as two 8192-wide halves, the widest picture every desktop card accepts). ?mwmap=4096, 8192 or 16384 picks by hand.
 const MW_ASK = qnum('mwmap', 0), MW_PHONE = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
-export const MW_SIZE = renderer.capabilities.maxTextureSize < 8192 ? 4096 : MW_ASK === 4096 || MW_ASK === 8192 ? MW_ASK : MW_PHONE ? 4096 : 8192;
-lateTex(`milkyway_${MW_SIZE}.jpg`, true, t => {
-  t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping;
-  mwU.map.value = t;
+const MW_BIG = screen.height*devicePixelRatio >= 1200 && !(navigator.deviceMemory < 8);   // below that height the 8192 map already has a pixel per screen pixel
+export const MW_SIZE = renderer.capabilities.maxTextureSize < 8192 ? 4096 : [4096, 8192, 16384].includes(MW_ASK) ? MW_ASK : MW_PHONE ? 4096 : MW_BIG ? 16384 : 8192;
+const mwFiles = MW_SIZE === 16384 ? ['milkyway_16384_0.jpg', 'milkyway_16384_1.jpg'] : [`milkyway_${MW_SIZE}.jpg`];
+const mwIn = [];
+mwFiles.forEach((f, i) => lateTex(f, true, t => {
+  // Smaller copies are kept so a window showing less than a screen pixel per map pixel gets a smooth picture, not sparkle
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 1;   // seen face-on, so the costly slanted-view filtering buys nothing
+  if (mwFiles.length === 1) t.wrapS = THREE.RepeatWrapping;
+  mwIn[i] = t; if (mwIn.filter(Boolean).length < mwFiles.length) return;
+  mwU.map.value = mwIn[0]; mwU.map2.value = mwIn[1] || mwIn[0];
   milky = new THREE.Mesh(new THREE.SphereGeometry(940, 96, 48), new THREE.ShaderMaterial({
-    uniforms: mwU, side: THREE.BackSide, depthWrite: false, depthTest: false,
+    uniforms: mwU, side: THREE.BackSide, depthWrite: false, depthTest: false, defines: mwFiles.length > 1 ? { MW_HALVES: 1 } : {},
     vertexShader: `varying vec3 vD;
       ${STAR_PROJ}
       void main(){ gl_Position = starPos(position); vD = position;
         if (plane > 0.) {   // flat backdrop: carry the sky direction in a form that stays exact across each flat triangle
           mat3 RM = mat3(viewMatrix)*mat3(modelMatrix); vec3 d = RM*normalize(position);
           vD = vec3(d.xy/-min(d.z, -0.08), -1.)*RM; } }`,
-    fragmentShader: `uniform sampler2D map; uniform float gain; varying vec3 vD; varying float vK;
+    fragmentShader: `uniform sampler2D map, map2; uniform float gain; varying vec3 vD; varying float vK;
       void main(){ if (vK < .999) discard; vec3 d = normalize(vD);
         vec2 uv = vec2(0.5 - atan(-d.z, d.x)/6.2831853, 0.5 + asin(clamp(d.y, -1., 1.))/3.14159265);   // picture centre is 0 h, right ascension grows to the left
-        gl_FragColor = vec4(texture2D(map, uv).rgb*gain, 1.);
+        // How fast the picture position changes across a screen pixel, with the jump where the map wraps around taken out;
+        // without that the wrap would show as a thin smeared line
+        vec2 gx = dFdx(uv), gy = dFdy(uv); gx.x -= floor(gx.x + .5); gy.x -= floor(gy.x + .5);
+        #ifdef MW_HALVES
+          float u = fract(uv.x)*2.; gx.x *= 2.; gy.x *= 2.;   // left half of the sky picture in map, right half in map2
+          vec3 c = u < 1. ? textureGrad(map, vec2(u, uv.y), gx, gy).rgb : textureGrad(map2, vec2(u - 1., uv.y), gx, gy).rgb;
+        #else
+          vec3 c = textureGrad(map, uv, gx, gy).rgb;
+        #endif
+        gl_FragColor = vec4(c*gain, 1.);
         #include <colorspace_fragment>
       }`
   }));
   milky.renderOrder = -10; milky.frustumCulled = false; milky.visible = !!mwWant;
   starGroup.add(milky);
-});
+}));
 export let constel = null;

@@ -37,12 +37,14 @@ addEventListener('resize', () => { if (mirror) { mirror.setSize(innerWidth, inne
 
 // ---------------------------------------------------------------- boot
 let wxKey = '', weather = {};   // which cloud photo and wind map are loaded, and what data/weather.json says about them
+const _cp = new THREE.Vector3();
 function placeScene() {
   setAstro(astro(sim));
   spin.rotation.y = A.gmst;
   spin.updateMatrixWorld(true);
   const s = radec(A.sRa, A.sDec); U.sun.value.copy(s).applyQuaternion(root.quaternion);   // shaders light in world space
   sunSprite.position.copy(s).multiplyScalar(HOLO ? 2.0 : 700);
+  if (!HOLO) sunSprite.position.add(root.worldToLocal(_cp.copy(camera.position)));   // like the stars, the Sun keeps its direction wherever the viewer stands
   moon.position.copy(radec(A.mRa, A.mDec, HOLO ? 1.75 : A.mDist / RE));
   sunSprite.userData.dir = s.clone(); moon.userData.dir = moon.position.clone();
   moonLight.position.copy(moon.position).add(s.clone().multiplyScalar(10)); moonLight.target = moon;
