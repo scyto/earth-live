@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { D2R, RE } from '../core/math.js';
 import { radec } from '../core/geo.js';
-import { DISPLAY, DPR, HOLO, LIGHT, QS, qnum, root } from '../core/stage.js';
+import { DISPLAY, DPR, HOLO, LIGHT, QS, qnum, renderer, root } from '../core/stage.js';
 import { lateTex } from '../core/loading.js';
 import { earth } from './surface.js';
 import { layerOn } from '../core/state.js';
@@ -73,7 +73,11 @@ export const MW_GAIN = qnum('mw', 0.3);
 export const mwU = { ...starU, map: { value: null }, gain: { value: 0 } };
 export let milky = null, mwWant = 1;
 export const setMwWant = v => { mwWant = v; };
-lateTex('milkyway_4096.jpg', true, t => {
+// Two sizes of the same picture. The large one is 128 MB once unpacked on the graphics card, so phones and cards that
+// cannot hold a picture that wide get the small one; ?mwmap=4096 or 8192 picks one by hand.
+const MW_ASK = qnum('mwmap', 0), MW_PHONE = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+export const MW_SIZE = renderer.capabilities.maxTextureSize < 8192 ? 4096 : MW_ASK === 4096 || MW_ASK === 8192 ? MW_ASK : MW_PHONE ? 4096 : 8192;
+lateTex(`milkyway_${MW_SIZE}.jpg`, true, t => {
   t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping;
   mwU.map.value = t;
   milky = new THREE.Mesh(new THREE.SphereGeometry(940, 96, 48), new THREE.ShaderMaterial({
