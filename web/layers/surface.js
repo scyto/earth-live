@@ -5,7 +5,7 @@ import { DPR, LIGHT, U, eyeCam, renderer, root, spin } from '../core/stage.js';
 import { aniso, tex } from '../core/loading.js';
 import { layerOn } from '../core/state.js';
 import { speed } from '../core/clock.js';
-import { CLOUD_GLSL, T, earthMat, quakeU, cloudU, bakedU } from './earth.js';
+import { CLOUD_GLSL, T, earthMat, quakeU, cloudFrom, cloudMapped } from './earth.js';
 
 // The shipped day map is about 10 km per pixel. Once the view is closer than that can show, the page fetches only the
 // 16 NASA Blue Marble tiles (512 px each, up to about 500 m per pixel) that cover what is on screen, paints them into
@@ -88,7 +88,7 @@ export const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthM
 spin.add(earth);
 
 export const cloudMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: cloudU, baked: bakedU }, transparent: true, depthWrite: false,
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom }, transparent: true, depthWrite: false,
   vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
     void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `uniform sampler2D cloud; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;

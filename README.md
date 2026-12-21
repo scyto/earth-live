@@ -6,7 +6,7 @@ https://scyto.github.io/earth-live/
 
 - Sun and Moon positions computed from the clock, so the day/night line is accurate
 - About 15,000 active satellites propagated live in the browser (SGP4) from CelesTrak orbital elements, with the ISS orbit drawn in
-- Clouds from NASA VIIRS (NOAA-20) satellite imagery, drifting on NOAA GFS winds
+- Clouds from NASA VIIRS (NOAA-20) satellite imagery, drifting on NOAA GFS winds (simulated motion, through the whole 24-hour replay; the photos are 12 to 30 hours old, and the winds are smoothed so the clouds keep their shapes that long)
 - USGS earthquakes with simulated seismic waves
 - Aurora curtains driven by the NOAA OVATION forecast and Kp index
 - GDACS natural events, Hipparcos stars and constellation lines
@@ -92,7 +92,7 @@ The hosted site shows the commit it was built from at the end of the footer, and
 
 Add `?perf` to the address for an overlay with frames per second, the longest gap between frames, script time per frame, graphics card time per frame (where the browser reports it), draw calls and texture counts. It works together with the other modes, for example `?holo&perf`.
 
-Cloud motion is worked out once into a texture and read from there, instead of being traced along the wind for every pixel of every frame. When you zoom in far enough that the extra resampling would soften the clouds, the page goes back to tracing per pixel, so close-ups stay as sharp as the photo. `?bake=0` switches the texture off everywhere. A running hologram still traces per pixel, because the texture has not been tried on a Looking Glass yet: `?holo&bake=1` turns it on there, and `?perf` shows what it saves.
+How far the wind has carried the clouds is worked out once, for a half-degree grid, into a small texture, instead of being traced for every pixel of every frame (and, in a hologram, of every view). The cloud photo itself is read directly, so clouds stay as sharp as the photo at any distance. `?cloudmap=0` switches this off and traces every pixel; `?perf` shows the difference.
 
 ## Checks
 
@@ -200,7 +200,7 @@ The libraries in `web/lib` are copies, so the page needs no build step and no pa
 
 ## Roadmap
 
-1. A 24-hour history of cloud pictures, so clouds move through the whole replay (the picture and winds themselves are now rebuilt every 3 hours)
+1. A 24-hour history of real cloud pictures, so the replay shows how clouds really moved instead of a simulation (the picture and winds themselves are now rebuilt every 3 hours)
 2. Rain, snow and temperature layers
 
 ## Data and asset credits

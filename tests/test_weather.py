@@ -22,6 +22,18 @@ class Weather(unittest.TestCase):
         self.assertGreater(c[32, 16], 0.8); self.assertLess(c[32, 48], 0.05); self.assertLess(c[32, 80], 0.05)
         self.assertGreater(seen[32, 16], 0.9); self.assertLess(seen[32, 120], 0.1)
 
+    def test_smoothing_keeps_broad_wind_and_removes_fine_detail(self):
+        la, lo = np.deg2rad(np.linspace(90, -90, 181))[:, None], np.deg2rad(np.arange(360))[None]
+        u = 20 * np.cos(la) * np.ones_like(lo); v = np.zeros_like(u)            # the air turning with the globe's own shape: nothing to smooth
+        U, V = bw.smooth_wind(u, v)
+        self.assertLess(np.abs(U - u).max(), 1.0); self.assertLess(np.abs(V).max(), 0.01)
+        cu, cv = -20 * np.sin(lo) * np.ones_like(la), -20 * np.sin(la) * np.cos(lo)   # a steady wind straight across the pole
+        U, V = bw.smooth_wind(cu, cv)
+        self.assertGreater(np.hypot(U, V)[1].min(), 18)                           # still crosses it, though east and north flip there
+        jag = 20 * np.sin(4 * lo * 45 / 2) * np.ones_like(la)                     # eastward and westward every two degrees
+        U, V = bw.smooth_wind(jag, v)
+        self.assertLess(np.abs(U[90]).max(), 0.5)
+
     def test_newer_day_wins_and_gaps_keep_the_previous_picture(self):
         base = np.full((64, 128, 3), 0.2, np.float32)
         old = base.copy(); old[:, :64] = 0.95                      # yesterday: cloud on the left half

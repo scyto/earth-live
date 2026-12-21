@@ -10,7 +10,8 @@ is still built. Exit code 0 unless nothing at all could be built.
 
 Clouds: NASA GIBS, VIIRS (NOAA-20) corrected reflectance, the newest three daily mosaics, each newer day laid over
 the older ones. Whatever none of them covers keeps the previous picture.
-Winds: NOAA GFS 1 degree, mean of 700 hPa (60%) and 500 hPa (40%), from the newest run on NOMADS, for the current hour.
+Winds: NOAA GFS 1 degree, mean of 700 hPa (60%) and 500 hPa (40%), from the newest run on NOMADS, for the current hour,
+smoothed so that clouds carried along it for a day keep their shapes (see smooth_wind).
 """
 import datetime as dt, io, json, os, sys, urllib.request
 
@@ -93,6 +94,26 @@ def encode_wind(u, v):
     return np.stack([enc(u), enc(v), np.zeros(u.shape, np.uint8)], -1)
 
 
+def smooth_wind(u, v, deg=6.0):
+    """Even out the wind over about `deg` degrees of arc (row 0 = north pole, whole circle of longitudes).
+    The page carries a cloud photo along one wind field for up to a day and more. Neighbouring points with different winds
+    drift apart, which pulls the clouds into long streaks; with the fine detail taken out they travel together and keep
+    their shapes. East and north turn with longitude near a pole, so the average is taken of the wind as a vector in space."""
+    nj, ni = u.shape
+    la, lo = np.deg2rad(np.linspace(90, -90, nj))[:, None], np.deg2rad(np.arange(ni) * 360 / ni)[None]
+    one = np.ones((nj, ni))
+    east = np.stack([-np.sin(lo) * one, np.cos(lo) * one, 0 * one])
+    north = np.stack([-np.sin(la) * np.cos(lo), -np.sin(la) * np.sin(lo), np.cos(la) * one])
+    area = np.cos(la) * one + 1e-4
+    rows = np.arange(nj) * 180 / (nj - 1)
+    across = np.exp(-0.5 * ((rows[:, None] - rows[None]) / deg) ** 2)          # north to south
+    width = np.deg2rad(deg) / np.maximum(np.cos(la), 0.03)                      # east to west, in radians of longitude: wider near a pole
+    along = np.exp(-0.5 * (np.arange(ni // 2 + 1)[None] * width) ** 2)
+    def blur(q): return np.fft.irfft(np.fft.rfft(across @ q, axis=1) * along, n=ni, axis=1)
+    mean = np.stack([blur(q * area) for q in east * u + north * v]) / blur(area)
+    return (mean * east).sum(0), (mean * north).sum(0)
+
+
 def build_wind(web, now):
     import eccodes
     err = None
@@ -122,10 +143,11 @@ def build_wind(web, now):
             os.remove(tmp)
         u, v = 0.6 * U[700] + 0.4 * U[500], 0.6 * V[700] + 0.4 * V[500]
         if not north_first: u, v = u[::-1], v[::-1]                  # row 0 = north
+        u, v = smooth_wind(u, v)
         Image.fromarray(encode_wind(u, v)).save(os.path.join(web, 'tex', 'wind.png'))
         valid = run + dt.timedelta(hours=step)
         print(f'wind: {run:%Y-%m-%d %H}Z run, +{step} h, grid {u.shape[1]}x{u.shape[0]}, strongest {float(np.hypot(u, v).max()):.0f} m/s')
-        return {'wind_gfs': f'{run:%H}:00 UTC run, forecast for {valid:%H}:00 UTC, 500-700 hPa', 'wind_valid': valid.strftime('%Y-%m-%dT%H:%M:%SZ')}
+        return {'wind_gfs': f'{run:%H}:00 UTC run, forecast for {valid:%H}:00 UTC, 500-700 hPa, smoothed', 'wind_valid': valid.strftime('%Y-%m-%dT%H:%M:%SZ')}
     raise RuntimeError(f'no GFS run could be fetched (last error: {err})')
 
 
