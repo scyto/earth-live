@@ -12,12 +12,19 @@ srv.listen(0, '127.0.0.1', async () => {
   page.setDefaultTimeout(4000);
   page.on('pageerror', e => errors.push(e.message));
   await page.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());      // no outside requests: the shipped snapshot is used
-  await page.route(/\/data\/weather\.json/, r => r.fulfill({ json: { clouds_time: new Date(Date.now() - 18 * 36e5).toISOString(), wind_gfs: 'test run' } }));   // photos 18 hours old, as on the hosted site
+  const hour0 = Math.floor(Date.now() / 36e5) * 36e5, frames = [];   // hourly cloud pictures for the last day, the newest an hour old; any picture will do
+  for (let h = 25; h >= 1; h--) { const t = new Date(hour0 - h * 36e5).toISOString(); frames.push({ t, file: t.replace(/\D/g, '').slice(0, 10) + '.jpg' }); }
+  await page.route(/\/tex\/cloudframes\//, r => r.fulfill({ path: path.join(ROOT, 'tex', 'earth_specular_2048.jpg') }));
+  await page.route(/\/data\/weather\.json/, r => r.fulfill({ json: { clouds_time: new Date(Date.now() - 18 * 36e5).toISOString(), wind_gfs: 'test run', frames } }));   // photos 18 hours old, as on the hosted site
   const click = sel => page.evaluate(q => { const el = document.querySelector(q); if (!el) throw new Error('no element ' + q); el.click(); }, sel);   // straight to the handler: frames are slow without a graphics card
   const step = async (name, fn) => { const n = errors.length; try { await fn(); } catch (e) { errors.push(name + ': ' + e.message.split('\n')[0]); } const line = (errors.length > n ? 'FAIL ' : 'ok   ') + name; steps.push(line); console.log(line); };
   await page.goto('http://127.0.0.1:' + srv.address().port + '/');
   await page.waitForSelector('#load.done', { state: 'attached', timeout: 120000 });
   await page.waitForTimeout(2000);
+  await step('opened live, one hourly cloud picture is fetched', async () => {
+    await page.waitForFunction(() => window.earthDrawn().cloudFrames.a > 0, null, { timeout: 60000 }).catch(() => { throw new Error('no hourly picture on the globe'); });
+    const f = await page.evaluate(() => window.earthDrawn().cloudFrames); if (f.loaded !== 1 || f.total !== 25) throw new Error(JSON.stringify(f));
+  });
   await step('pointer readout over the globe', async () => { await page.mouse.move(640, 400); let seen = false; for (let i = 0; i < 20 && !seen; i++) { await page.mouse.move(650 + i, 410); seen = await page.waitForFunction(() => /°/.test(document.querySelector('#probe').textContent), null, { timeout: 2000 }).then(() => true, () => false); }   // frames can be seconds apart without a graphics card
     if (!/°/.test(await page.textContent('#probe'))) throw new Error('no latitude and longitude shown'); });
   await step('pointer readout over the sky: a star or a constellation', async () => {
@@ -41,6 +48,17 @@ srv.listen(0, '127.0.0.1', async () => {
     const flag = await page.textContent('#wxFlag'); if (/motion stops/.test(flag)) throw new Error('the weather note says the motion stopped: ' + flag);
     await click('[data-s="1"]');
   });
+  await step('hourly clouds: only the newest is fetched live, the pair around any earlier time in the replay', async () => {
+    const shown = () => page.evaluate(() => window.earthDrawn().cloudFrames);
+    for (const ago of [20.5, 10.5]) {
+      const t = await page.evaluate(async h => { document.querySelector('[data-s="0"]').click(); const c = await import('/core/clock.js'), t = Date.now() - h * 36e5; c.setSim(t); return t; }, ago);
+      const a = Math.floor(t / 36e5) * 36e5;
+      await page.waitForFunction(([a, b]) => { const f = window.earthDrawn().cloudFrames; return f.a === a && f.b === b; }, [a, a + 36e5], { timeout: 60000 }).catch(async () => { throw new Error(`${ago} h ago the globe should show the pictures of ${new Date(a).toISOString()} and an hour later, not ${JSON.stringify(await shown())}`); });
+    }
+    await page.waitForFunction(() => /between the two/.test(document.querySelector('#wxFlag').textContent), null, { timeout: 30000 }).catch(() => { throw new Error('the note does not say which part of the motion is simulated'); });
+    await click('[data-s="1"]');
+    await page.waitForFunction(t => { const f = window.earthDrawn().cloudFrames; return f.a === t && f.b === 0; }, hour0 - 36e5, { timeout: 60000 }).catch(async () => { throw new Error('live, the newest picture alone should be shown, not ' + JSON.stringify(await shown())); });
+  });
   await step('tour on, a few seconds, tour off', async () => { await click('#tourB'); await page.waitForTimeout(5000); await click('#tourB'); });
   await step('click an earthquake in the list', async () => { if (await page.$('#qList .q')) { await click('#qList .q'); await page.waitForTimeout(1500); } });
   await step('look up a city from the built-in list', async () => { await page.fill('#city', 'Tokyo'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500); });
@@ -54,7 +72,7 @@ srv.listen(0, '127.0.0.1', async () => {
       const W = 256, H = 128, rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, depthBuffer: false }), px = new Float32Array(W * H * 4);
       const mat = new THREE.ShaderMaterial({ depthTest: false, blending: THREE.NoBlending, uniforms: { wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, mapped: cloudMapped, cloudFrom },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-        fragmentShader: `varying vec2 vUv; ${CLOUD_GLSL}\n void main(){ vec2 a = texture2D(cloudFrom, vUv).xy, b = cloudOrigin(vUv) - vUv; gl_FragColor = vec4(a - b, length(b), 1.); }` });
+        fragmentShader: `varying vec2 vUv; ${CLOUD_GLSL}\n void main(){ vec2 a = texture2D(cloudFrom, vUv).xy, b = cloudOrigin(vUv, wT) - vUv; gl_FragColor = vec4(a - b, length(b), 1.); }` });
       const scene = new THREE.Scene(); const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false; scene.add(quad);
       renderer.setRenderTarget(rt); renderer.render(scene, new THREE.Camera()); renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); renderer.setRenderTarget(null);
       U.wT.value = was; let off = 0, far = 0;

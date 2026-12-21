@@ -14,6 +14,7 @@ import { sim, speed, A, setSim, setAstro } from './core/clock.js';
 import { T, texReady, WMAX, MAXW, quakeU, cloudMapped } from './layers/earth.js';
 import { updateDetail, earth, clouds } from './layers/surface.js';
 import { mapClouds } from './layers/cloudflow.js';
+import { setFrames, updateFrames, shownFrames } from './layers/cloudframes.js';
 import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, MW_SIZE, mwU, milky, constel } from './layers/sky.js';
 import { satU, worker, requestSats, satPts } from './layers/satellites.js';
 import { quakes, quakePts, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
@@ -114,7 +115,7 @@ function stampLive() {
 const feedState = {}; window.earthFeeds = feedState;
 // For the console and the tests: whether the layers that arrive after the page opens exist yet (null if not) and are being drawn.
 // cloudsMapped: how far the wind has carried the clouds is read from a small map made once, not traced for every pixel.
-window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsMapped: cloudMapped.value === 1, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0, skyNames });
+window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsMapped: cloudMapped.value === 1, cloudFrames: { ...shownFrames }, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0, skyNames });
 const srv = { on: false, down: false, due: 0, feeds: {} };   // the local data server, when this page is served by one
 const feedStore = { c: null,
   async open() { try { this.c = this.c || await caches.open('earth-live-feeds-v1'); } catch (e) { this.c = null; } return this.c; },
@@ -208,6 +209,7 @@ const optional = what => err => { console.warn(`[earth-live] ${what} did not loa
       .catch(err => { console.warn(`[earth-live] satellite orbits did not load (${err.message}); carrying on without`); $('satN').innerHTML = '--<small>orbits did not load</small>'; });
     await startDirect();   // feeds from the data server when there is one, otherwise straight from the sources
     await wx;
+    setFrames(weather.frames);
     if (weather.wind_gfs || L.wind_gfs) {
       new THREE.TextureLoader().load('tex/wind.png', t => { t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.wrapS = THREE.RepeatWrapping; U.wind.value = t; U.hasWind.value = 1; });
       wxKey = '';
@@ -255,13 +257,17 @@ renderer.setAnimationLoop(() => {
   if (T.cloud.image) U.cOn.value += Math.max(-dt * 1.5, Math.min(dt * 1.5, U.cOn.target - U.cOn.value));   // clouds fade in when their photo arrives, and with their switch
   if (live) {
     U.wT.value = (sim - Date.parse(weather.clouds_time || live.clouds_time || live.fetched)) / 36e5;
-    const mv = Math.max(-WMAX, Math.min(WMAX, U.wT.value)), key = mv.toFixed(1) + (Math.abs(U.wT.value) > WMAX);
+    const mv = Math.max(-WMAX, Math.min(WMAX, U.wT.value)), key = mv.toFixed(1) + (Math.abs(U.wT.value) > WMAX) + shownFrames.a + shownFrames.b;
     if (key !== wxKey && (weather.wind_gfs || live.wind_gfs)) {   // say how far the clouds have been moved, and when the photo is too old to move honestly
       wxKey = key;
       const cd = weather.clouds_days, days = cd && cd.length ? ` The photos were taken on the ${cd.length > 1 ? cd[0].slice(5) + ' to ' : ''}${cd[cd.length - 1].slice(5)} (UTC) satellite passes.` : '';
       const hrs = Math.abs(mv) < 0.05 ? 'not moved yet' : `moved ${Math.abs(mv).toFixed(1)} h ${mv > 0 ? 'forward' : 'back'}`;
       const old = Math.abs(U.wT.value) > WMAX ? ` The photos are ${Math.round(Math.abs(U.wT.value))} h from the shown time, so motion stops at ${WMAX} h.` : '';
-      $('wxFlag').textContent = `Simulated weather: the clouds are real satellite photos, ${hrs} along real NOAA GFS winds (${weather.wind_gfs || live.wind_gfs}).${days}${old}`;
+      const wind = weather.wind_gfs || live.wind_gfs, at = t => new Date(t).toISOString().slice(11, 16);
+      if (shownFrames.a) $('wxFlag').textContent = shownFrames.b
+        ? `Clouds: real infrared satellite pictures from ${at(shownFrames.a)} and ${at(shownFrames.b)} UTC (NOAA GMGSI). Simulated: their motion between the two, along NOAA GFS winds. Near the poles: daily photos moved by the wind.`
+        : `Clouds: a real infrared satellite picture from ${at(shownFrames.a)} UTC (NOAA GMGSI). Simulated: moved ${Math.max(0, (sim - shownFrames.a) / 36e5).toFixed(1)} h since then along NOAA GFS winds (${wind}). Near the poles: daily photos, moved the same way.`;
+      else $('wxFlag').textContent = `Simulated weather: the clouds are real satellite photos, ${hrs} along real NOAA GFS winds (${weather.wind_gfs || live.wind_gfs}).${days}${old}`;
     }
   }
   if (HOLO) {
@@ -322,6 +328,7 @@ renderer.setAnimationLoop(() => {
   frame++; if (now - hudAt >= 150) { hudAt = now; hud(); }   // panels a few times a second, whatever the screen's refresh rate
   drawLabels(); for (const t of tickers) t();
   updateProbe(now);
+  updateFrames(sim, speed > 1);
   mapClouds(renderer);
   if (renderer.xr.isPresenting || LIGHT) renderer.render(scene, camera); else composer.render();
   if (mirror && renderer.xr.isPresenting) {   // the browser's own picture: true satellite heights and full brightness, same sky backdrop

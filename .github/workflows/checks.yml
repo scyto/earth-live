@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --quiet numpy pillow   # only the weather builder's tests need these
+      - run: python -m pip install --quiet numpy pillow scipy   # only the weather and cloud builders' tests need these
       - run: python -m unittest discover -s tests -v
 
   page:
@@ -69,6 +69,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install --quiet numpy pillow eccodes
       - run: python tools/build_weather.py web && cat web/data/weather.json && ls -l web/tex/clouds_live.jpg web/tex/wind.png
+      - run: python -m pip install --quiet scipy h5py && python tools/build_cloud_frames.py web && ls -l web/tex/cloudframes
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -4,3 +4,4 @@ test-results/
 tests/.cache-smoke/
 __pycache__/
 *.pyc
+web/tex/cloudframes/
