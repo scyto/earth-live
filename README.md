@@ -6,6 +6,7 @@ https://scyto.github.io/earth-live/
 
 - Sun and Moon positions computed from the clock, so the day/night line is accurate
 - About 15,000 active satellites propagated live in the browser (SGP4) from CelesTrak orbital elements, with the ISS orbit drawn in
+- Both space stations, the ISS and China's Tiangong, each with its orbit, a card and the ships at it; ships flying free are labelled, with their distance to the station they share an orbit with. Orbits are read in CelesTrak's CSV format, because the old three-line format has nothing catalogued since July 2026
 - Real clouds, one picture an hour for the last day (NOAA GMGSI infrared, five geostationary satellites), so the 24-hour replay shows storms turning and growing as they did. Between two pictures, and from the newest one up to now, the clouds are carried along NOAA GFS winds (simulated, and labelled so on screen). Towards the poles, which those satellites do not see, and wherever the hourly pictures are missing, the clouds are NASA VIIRS (NOAA-20) daily photos carried on the same winds
 - USGS earthquakes with simulated seismic waves
 - Aurora curtains driven by the NOAA OVATION forecast and Kp index

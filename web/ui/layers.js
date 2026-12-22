@@ -4,7 +4,7 @@ import { U } from '../core/stage.js';
 import { layerOn } from '../core/state.js';
 import { DET, clouds } from '../layers/surface.js';
 import { constel, milky, setMwWant } from '../layers/sky.js';
-import { issRing, satPts } from '../layers/satellites.js';
+import { stationRings, satPts } from '../layers/satellites.js';
 import { quakePts, quakes, shakeGroup } from '../layers/quakes.js';
 import { aurora, curtains, evPts, events } from '../layers/aurora.js';
 import { labels } from './labels.js';
@@ -14,7 +14,7 @@ export const LAYERS = [
   ['detail', 'Sharper land and city lights when zoomed in', '#8fd0a0', v => { if (!v) DET.target = 0; }],
   ['wind', 'Cloud motion between pictures (simulated)', '#c9b8ff', v => { U.wOn.value = +v; $('wxFlag').style.display = v ? '' : 'none'; }],
   ['sats', 'Satellites', '#9db6ff', v => satPts && (satPts.visible = v)],
-  ['iss', 'Space station', '#ffd479', v => issRing.visible = v],
+  ['iss', 'Space stations and ships', '#ffd479', v => stationRings.forEach(r => { r.visible = v; })],
   ['quakes', 'Earthquakes', '#ff6a4d', v => { quakePts && (quakePts.visible = v); shakeGroup.visible = v; }],
   ['aurora', 'Aurora', '#5dffa8', v => { aurora && (aurora.visible = v); curtains && (curtains.visible = v); }],
   ['events', 'Natural events', '#ffb38a', v => evPts && (evPts.visible = v)],

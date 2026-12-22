@@ -16,7 +16,8 @@ import { updateDetail, earth, clouds } from './layers/surface.js';
 import { mapClouds } from './layers/cloudflow.js';
 import { setFrames, updateFrames, shownFrames } from './layers/cloudframes.js';
 import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, MW_SIZE, mwU, milky, constel } from './layers/sky.js';
-import { satU, worker, requestSats, satPts } from './layers/satellites.js';
+import { satU, worker, requestSats, satPts, craft, ships } from './layers/satellites.js';
+import { STATIONS } from './orbits.js';
 import { quakes, quakePts, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
 import { aurora, events, setAuroraKp, buildAurora, buildEvents } from './layers/aurora.js';
 import { lit, addCity } from './layers/cities.js';
@@ -24,7 +25,7 @@ import { addLabel, drawLabels } from './ui/labels.js';
 import { setSpeed } from './ui/time.js';
 import './ui/layers.js';
 import { tickers } from './ui/cards.js';
-import { issPos } from './ui/overhead.js';
+import { satPos, stationPos } from './ui/overhead.js';
 import { flight, tourOn, tourUntil, follow, stepFlight, worldOf, toInertial, nextStop, lastTouch } from './ui/tour.js';
 import { updateProbe } from './ui/probe.js';
 import { drawMarker } from './ui/markers.js';
@@ -54,7 +55,14 @@ function placeScene() {
 }
 const sunL = addLabel('sun', () => sunSprite.getWorldPosition(new THREE.Vector3()), () => `<b>Sun</b><em>${(A.sAU * 149.598).toFixed(1)} million km</em>`);
 const moonTag = addLabel('moon', () => moon.getWorldPosition(new THREE.Vector3()), () => `<b>Moon</b><em>${Math.round(A.illum * 100)}% lit · ${Math.round(A.mDist / 1000)},000 km</em>`);
-addLabel('iss', () => issPos(), () => `<b>ISS</b>`);
+addLabel('iss', () => layerOn.iss === false ? null : stationPos(0), () => '<b>ISS</b>');
+addLabel('css', () => layerOn.iss === false ? null : stationPos(1), () => '<b>Tiangong</b>');
+// Ships flying free: on their way to or from a station, or on an orbit of their own. One that is at a station is on the station's card instead.
+for (let n = 0; n < 6; n++) {
+  const free = () => { let k = -1; for (let i = 0; i < craft.length; i++) if (ships[i] && !(ships[i].at >= 0 && !ships[i].km) && ++k === n) return i; return -1; };
+  addLabel('ship', () => { const i = layerOn.iss === false ? -1 : free(); return i < 0 ? null : satPos(craft[i].i); },
+    () => { const i = free(); if (i < 0) return ''; const s = ships[i]; return `<b>${esc(craft[i].name)}</b>${s.at >= 0 ? `<em>${s.km.toLocaleString()} km from ${STATIONS[s.at].name}</em>` : ''}`; });
+}
 addLabel('q', () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? worldOf(st.v) : null; },
   () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? `<b>M${st.mag.toFixed(1)}</b><em>${esc(st.place.replace(/^.* of /, ''))}</em>` : ''; }, true);
 

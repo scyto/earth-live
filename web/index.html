@@ -70,7 +70,7 @@ input[type=text]{width:150px;font-size:16px;border-radius:999px}
 .tag{position:absolute;left:0;top:0;white-space:nowrap;font-size:12px;transform:translate(-50%,-140%);text-shadow:0 1px 3px #000;transition:opacity .3s}
 .tag b{font-weight:600;letter-spacing:.02em}
 .tag em{font-style:normal;color:var(--dim);display:block;font-size:11px;text-align:center}
-.tag.sun b{color:var(--sun)}.tag.moon b{color:#d9dde6}.tag.iss b{color:#ffe08a}.tag.q b{color:var(--quake)}.tag.city b{color:#b9ffda}.tag.ev b{color:#ffb38a}
+.tag.sun b{color:var(--sun)}.tag.moon b{color:#d9dde6}.tag.iss b{color:#ffe08a}.tag.css b{color:#ffb09a}.tag.ship b{color:#ffcdb0;font-weight:500}.tag.q b{color:var(--quake)}.tag.city b{color:#b9ffda}.tag.ev b{color:#ffb38a}
 #probe{position:fixed;left:0;top:0;pointer-events:none;padding:6px 10px;border-radius:8px;font-size:12px;display:none;white-space:nowrap;will-change:transform;background:rgba(10,16,26,.86);backdrop-filter:none;-webkit-backdrop-filter:none}
 #probeRing{position:fixed;left:0;top:0;pointer-events:none;display:none;box-sizing:border-box;border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 6px rgba(0,0,0,.7);will-change:transform}
 #tour{position:fixed;right:20px;bottom:150px;width:320px;padding:12px 14px;display:none}
@@ -154,10 +154,16 @@ body.light #floor{display:block}
     <div id="qStrong" class="src"></div>
     <div class="src" id="qSrc">USGS, magnitude 2.5 and up</div>
   </div>
-  <div class="panel card">
-    <h2>Space station <span id="issShadow"></span></h2>
-    <div class="big num" id="issV">--<small>km/h</small></div>
-    <div class="kv" style="margin-top:6px"><b>Over</b><span id="issOver" class="num">--</span><b>Altitude</b><span id="issAlt" class="num">--</span></div>
+  <div class="panel card" id="station0">
+    <h2>International Space Station <span class="shadow"></span></h2>
+    <div class="big num"><span class="kmh">--</span><small>km/h</small></div>
+    <div class="kv" style="margin-top:6px"><b>Over</b><span class="num over">--</span><b>Altitude</b><span class="num alt">--</span><b>Ships there</b><span class="here">--</span><b>Same orbit</b><span class="near">--</span></div>
+    <div class="src">Computed from CelesTrak orbital elements</div>
+  </div>
+  <div class="panel card" id="station1">
+    <h2>Tiangong space station <span class="shadow"></span></h2>
+    <div class="big num"><span class="kmh">--</span><small>km/h</small></div>
+    <div class="kv" style="margin-top:6px"><b>Over</b><span class="num over">--</span><b>Altitude</b><span class="num alt">--</span><b>Ships there</b><span class="here">--</span><b>Same orbit</b><span class="near">--</span></div>
     <div class="src">Computed from CelesTrak orbital elements</div>
   </div>
   <div class="panel card">

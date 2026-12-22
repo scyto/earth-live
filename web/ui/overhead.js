@@ -4,7 +4,7 @@ import { CITIES } from '../data/places.js';
 import { spin } from '../core/stage.js';
 import { A } from '../core/clock.js';
 import { T } from '../layers/earth.js';
-import { issIdx, satPts, satU } from '../layers/satellites.js';
+import { satPts, satU, stationIdx } from '../layers/satellites.js';
 import { tmp } from './labels.js';
 
 export let waterCtx = null;
@@ -27,4 +27,11 @@ export function placeName(lat, lon) {
   return bd < 900 ? 'Near ' + best.n : (isWater(lat, lon) ? ocean(lat, lon) : `${Math.abs(lat).toFixed(0)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(0)}°${lon >= 0 ? 'E' : 'W'}`);
 }
 export const sunPlace = () => placeName(A.subLat, A.subLon);
-export function issPos() { if (!satPts || issIdx < 0) return null; const a = satPts.geometry.attributes.position.array, b = satPts.geometry.attributes.posB.array, i = issIdx * 3, f = satU.f.value; tmp.set(a[i] + (b[i] - a[i]) * f, a[i + 1] + (b[i + 1] - a[i + 1]) * f, a[i + 2] + (b[i + 2] - a[i + 2]) * f); if (tmp.lengthSq() < .5) return null; return tmp.clone().applyMatrix4(spin.matrixWorld); }
+// Where one object of the orbit file is drawn right now, in the world; null while its orbit is not known.
+export function satPos(k) {
+  if (!satPts || !(k >= 0)) return null;
+  const a = satPts.geometry.attributes.position.array, b = satPts.geometry.attributes.posB.array, i = k * 3, f = satU.f.value;
+  tmp.set(a[i] + (b[i] - a[i]) * f, a[i + 1] + (b[i + 1] - a[i + 1]) * f, a[i + 2] + (b[i + 2] - a[i + 2]) * f);
+  return tmp.lengthSq() < .5 ? null : tmp.clone().applyMatrix4(spin.matrixWorld);
+}
+export const stationPos = s => satPos(stationIdx[s]);   // 0 = ISS, 1 = Tiangong

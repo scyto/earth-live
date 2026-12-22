@@ -8,15 +8,17 @@ import { layerOn } from '../core/state.js';
 
 export const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 },
   hush: { value: new THREE.Vector3() }, hushK: { value: new THREE.Vector2(1, 0.15) } };   // satellites fade around the icon being pointed at (ui/markers.js): its place on the screen and how much; the screen's shape and the radius
-export let satPts = null, satNames = [], satKinds = [], issIdx = -1, issInfo = null, satBusy = false, satN = 0;
-export const issRing = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: LIGHT ? 0xc76a00 : 0xffd479, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
-issRing.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
-root.add(issRing);
-export const worker = new Worker('sat-worker.js');
+export let satPts = null, satNames = [], satKinds = [], stationIdx = [-1, -1], stationInfo = [null, null], craft = [], ships = [], satBusy = false, satN = 0;
+// The stations' orbits, in the order of STATIONS in orbits.js: the ISS gold, Tiangong coral.
+export const stationRings = [LIGHT ? 0xc76a00 : 0xffd479, LIGHT ? 0xb8321a : 0xff8f70].map(color => {
+  const r = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
+  r.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3)); r.frustumCulled = false; root.add(r); return r;
+});
+export const worker = new Worker('sat-worker.js', { type: 'module' });
 worker.onmessage = e => {
   const m = e.data;
   if (m.init) {
-    satNames = m.names; satKinds = m.kinds; issIdx = m.iss; satN = m.n;
+    satNames = m.names; satKinds = m.kinds; stationIdx = m.stations; craft = m.craft; satN = m.n;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m.n * 3), 3));   // keyframe A
     g.setAttribute('posB', new THREE.BufferAttribute(new Float32Array(m.n * 3), 3));       // keyframe B
@@ -34,19 +36,19 @@ worker.onmessage = e => {
           vec4 w = modelMatrix*vec4(p,1.);
           float d = dot(w.xyz, sun); float perp = length(w.xyz - d*sun);
           float lit = (d > 0. || perp > rs) ? 1. : 0.12;
-          vC = kind < .5 ? vec3(.95,.97,1.) : kind < 1.5 ? vec3(.55,.7,1.) : kind < 2.5 ? vec3(.8,.6,1.) : kind < 3.5 ? vec3(1.,.84,.45) : vec3(.5,1.,.85);
-          vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : 0.45)*sdim;   // dimmer in the hologram, where thousands of out-of-focus dots turn into haze
+          vC = kind < .5 ? vec3(.95,.97,1.) : kind < 1.5 ? vec3(.55,.7,1.) : kind < 2.5 ? vec3(.8,.6,1.) : kind < 3.5 ? vec3(1.,.84,.45) : kind < 4.5 ? vec3(.5,1.,.85) : vec3(1.,.72,.55);
+          vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : kind > 4.5 ? 1.6 : 0.45)*sdim;   // dimmer in the hologram, where thousands of out-of-focus dots turn into haze
           gl_Position = projectionMatrix*viewMatrix*w;
-          if (hush.z > 0. && (kind < 2.5 || kind > 3.5)) vA *= 1. - hush.z*(1. - smoothstep(hushK.y*0.6, hushK.y, length((gl_Position.xy/gl_Position.w - hush.xy)*vec2(hushK.x, 1.))));
-          gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : 1.4)*px;
+          if (hush.z > 0. && (kind < 2.5 || (kind > 3.5 && kind < 4.5))) vA *= 1. - hush.z*(1. - smoothstep(hushK.y*0.6, hushK.y, length((gl_Position.xy/gl_Position.w - hush.xy)*vec2(hushK.x, 1.))));
+          gl_PointSize = (kind > 2.5 && kind < 3.5 ? 7. : kind > 4.5 ? 5. : 1.4)*px;
         }`,
       fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d)*4.; if (r > 1.) discard; gl_FragColor = ${LIGHT ? 'vec4(mix(vec3(.12,.3,.75), vC*.6, .35), clamp(vA*1.6, 0., .9)*(1. - r))' : 'vec4(vC*vA*(1. - r), 1.)'}; }`
     }));
     satPts.visible = layerOn.sats !== false;   // the orbits may arrive after the Satellites switch was turned off
     spin.add(satPts);
-    const counts = [0, 0, 0, 0, 0]; satKinds.forEach(k => counts[k]++);
+    const counts = [0, 0, 0, 0, 0, 0]; satKinds.forEach(k => counts[k]++);
     $('satN').innerHTML = `${m.n.toLocaleString()}<small>tracked objects</small>`;
-    $('satBreak').innerHTML = [['Starlink', counts[1]], ['OneWeb', counts[2]], ['Navigation (GPS, Galileo…)', counts[4]], ['Everything else', counts[0] + counts[3]]].map(([a, b]) => `<b>${a}</b><span>${b.toLocaleString()}</span>`).join('');
+    $('satBreak').innerHTML = [['Starlink', counts[1]], ['OneWeb', counts[2]], ['Navigation (GPS, Galileo…)', counts[4]], ['Everything else', counts[0] + counts[3] + counts[5]]].map(([a, b]) => `<b>${a}</b><span>${b.toLocaleString()}</span>`).join('');
     requestSats();
     return;
   }
@@ -61,7 +63,8 @@ worker.onmessage = e => {
   } else if (m.t < satTB) rebase(m);   // nearer than the current target: the replay was slowed down, so aim at this one now
   else { satNext = m; takeNext(); }
   satHave = true; satU.f.value = Math.max(0, Math.min(satF(), 1.5));
-  if (m.iss) { issInfo = m.iss; issRing.geometry.attributes.position.array.set(m.iss.ring); issRing.geometry.attributes.position.needsUpdate = true; }
+  stationInfo = m.stations; ships = m.ships;
+  stationInfo.forEach((s, i) => { if (s) { const p = stationRings[i].geometry.attributes.position; p.array.set(s.ring); p.needsUpdate = true; } });
   satBusy = false;
 };
 export let satTA = 0, satTB = 0, satHave = false, satSent = 0, satRT = 80;

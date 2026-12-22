@@ -21,6 +21,9 @@ class Checks(unittest.TestCase):
 
     def test_tle_check(self):
         with open(os.path.join(ROOT, 'web', 'data', 'active.txt'), encoding='utf-8') as f: self.assertGreater(es.check_tle(f.read()), 1000)
+        head = 'OBJECT_NAME,OBJECT_ID,EPOCH,' + ','.join('x' * 14); row = 'A,2026-001A,' + ','.join('1' * 15)
+        self.assertEqual(es.check_tle('\r\n'.join([head] + [row] * 1200)), 1200)
+        with self.assertRaises(ValueError): es.check_tle(head + '\n' + row)
         with self.assertRaises(ValueError): es.check_tle('<html>rate limited</html>')
 
     def test_shipped_snapshot_is_valid(self):

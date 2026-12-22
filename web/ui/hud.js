@@ -6,9 +6,10 @@ import { CLOCKS } from '../data/places.js';
 import { U, spin } from '../core/stage.js';
 import { live } from '../core/state.js';
 import { A, isLive, sim, speed } from '../core/clock.js';
-import { issInfo } from '../layers/satellites.js';
+import { craft, ships, stationInfo } from '../layers/satellites.js';
+import { STATIONS } from '../orbits.js';
 import { quakes } from '../layers/quakes.js';
-import { issPos, placeName, sunPlace } from './overhead.js';
+import { placeName, stationPos, sunPlace } from './overhead.js';
 import { flyTo, setTour, tourOn, worldOf } from './tour.js';
 
 export const magCol = m => m >= 6 ? '#ff4a3a' : m >= 5 ? '#ff7a4d' : m >= 4 ? '#ffa05c' : '#ffc98a';
@@ -40,11 +41,14 @@ export function hud() {
     const st = day.slice().sort((a, b) => b.mag - a.mag)[0];
     $('qStrong').innerHTML = st ? `Strongest: magnitude ${st.mag.toFixed(1)}, ${esc(st.place)}${st.alert ? ` · USGS damage alert ${esc(st.alert)}` : ''}${st.tsunami ? ' · tsunami flag' : ''}` : '';
   }
-  if (issInfo) {
-    $('issV').innerHTML = `${Math.round(issInfo.kmh).toLocaleString()}<small>km/h</small>`;
-    $('issOver').textContent = `${placeName(issInfo.lat, issInfo.lon)} (${Math.abs(issInfo.lat).toFixed(0)}°${issInfo.lat >= 0 ? 'N' : 'S'} ${Math.abs(issInfo.lon).toFixed(0)}°${issInfo.lon >= 0 ? 'E' : 'W'})`;
-    $('issAlt').textContent = Math.round(issInfo.alt) + ' km';
-    const p = issPos(); if (p) { const d = p.dot(U.sun.value), perp = p.clone().sub(U.sun.value.clone().multiplyScalar(d)).length(); $('issShadow').textContent = d < 0 && perp < 1 ? "In Earth's shadow" : 'In sunlight'; }
-  }
+  STATIONS.forEach((st, k) => {
+    const s = stationInfo[k], card = $('station' + k), set = (c, t) => { const el = card.querySelector('.' + c); if (el.textContent !== t) el.textContent = t; }; if (!s) return;
+    set('kmh', Math.round(s.kmh).toLocaleString());
+    set('over', `${placeName(s.lat, s.lon)} (${Math.abs(s.lat).toFixed(0)}°${s.lat >= 0 ? 'N' : 'S'} ${Math.abs(s.lon).toFixed(0)}°${s.lon >= 0 ? 'E' : 'W'})`);
+    set('alt', Math.round(s.alt) + ' km');
+    const here = craft.filter((c, i) => ships[i] && ships[i].at === k && !ships[i].km).map(c => c.name), near = craft.map((c, i) => ships[i] && ships[i].at === k && ships[i].km ? `${c.name}, ${ships[i].km.toLocaleString()} km away` : '').filter(Boolean);
+    set('here', here.join(', ') || 'None listed'); set('near', near.join('; ') || 'None');
+    const p = stationPos(k); if (p) { const d = p.dot(U.sun.value), perp = p.clone().sub(U.sun.value.clone().multiplyScalar(d)).length(); set('shadow', d < 0 && perp < 1 ? "In Earth's shadow" : 'In sunlight'); }
+  });
 }
 $('qList').addEventListener('click', e => { const r = e.target.closest('.q'); if (!r) return; const q = quakes[+r.dataset.i]; if (tourOn) setTour(false); flyTo(() => worldOf(q.v), 2.0); });
