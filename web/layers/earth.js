@@ -67,7 +67,8 @@ export const CLOUD_GLSL = `
 T.cloud.wrapS = THREE.RepeatWrapping;
 // How far each place's cloud has come along the wind, worked out once per change of time (cloudflow.js), and whether to use it.
 export const cloudFrom = { value: null }, cloudMapped = { value: 0 };
-// Simulated fine detail up close: how much of it, and its noise picture (cloudfine.js).
+// Simulated fine detail up close: how much of it, and its noise picture (cloudfine.js). Only the cloud shell is given these; on the
+// ground beneath (shadows, dimmed lights) the difference does not show, and leaving it out there halves the cost.
 export const cloudFine = { fine: { value: 0 }, fineTex: { value: null } };
 // The hourly cloud pictures on show (cloudframes.js sets them; without any, the daily photo covers the whole globe).
 export const frameU = { frOn: { value: 0 }, frA: { value: null }, frB: { value: null }, frT: { value: new THREE.Vector3() } };
@@ -81,7 +82,7 @@ export const quakeU = { qp: { value: Array.from({ length: MAXW }, () => new THRE
 export const QUAKE_GLSL = `
   float quakeAng(vec3 n, vec3 q){ return degrees(2.*asin(min(1., length(n - q)*0.5))); }`;
 export const earthMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom, ...cloudFine, ...frameU },
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom, ...frameU },
   vertexShader: `
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     void main(){
