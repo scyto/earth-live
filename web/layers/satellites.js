@@ -1,10 +1,11 @@
 // Satellites: every tracked object as a point, computed in a worker a few times a second and glided between
-// those positions on the graphics card, plus the space station's ground ring.
+// those positions on the graphics card, plus the stations' orbit lines.
 import * as THREE from 'three';
 import { $ } from '../core/dom.js';
 import { DPR, HOLO, LIGHT, root, spin, U } from '../core/stage.js';
 import { sim, speed } from '../core/clock.js';
 import { layerOn } from '../core/state.js';
+import { RING_POINTS } from '../orbits.js';
 
 export const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 },
   hush: { value: new THREE.Vector3() }, hushK: { value: new THREE.Vector2(1, 0.15) } };   // satellites fade around the icon being pointed at (ui/markers.js): its place on the screen and how much; the screen's shape and the radius
@@ -13,7 +14,7 @@ export let satPts = null, satNames = [], satKinds = [], stationIdx = [-1, -1], s
 // The stations' orbits, in the order of STATIONS in orbits.js: the ISS gold, Tiangong coral.
 export const stationRings = [LIGHT ? 0xc76a00 : 0xffd479, LIGHT ? 0xb8321a : 0xff8f70].map(color => {
   const r = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
-  r.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3)); r.frustumCulled = false; root.add(r); return r;
+  r.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RING_POINTS * 3), 3)); r.frustumCulled = false; root.add(r); return r;
 });
 export const worker = new Worker('sat-worker.js', { type: 'module' });
 worker.onmessage = e => {
@@ -66,7 +67,7 @@ worker.onmessage = e => {
   else { satNext = m; takeNext(); }
   satHave = true; satU.f.value = Math.max(0, Math.min(satF(), 1.5));
   stationInfo = m.stations; ships = m.ships; flying = new Map(m.flying.map(([i, ...v]) => [i, v]));
-  stationInfo.forEach((s, i) => { if (s) { const p = stationRings[i].geometry.attributes.position; p.array.set(s.ring); p.needsUpdate = true; } });
+  stationInfo.forEach((s, i) => { if (s && s.ring) { const p = stationRings[i].geometry.attributes.position; p.array.set(s.ring); p.needsUpdate = true; } });
   satBusy = false;
 };
 export let satTA = 0, satTB = 0, satHave = false, satSent = 0, satRT = 80;
