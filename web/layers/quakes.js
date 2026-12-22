@@ -6,6 +6,7 @@ import { sim } from '../core/clock.js';
 import { MAXW, QUAKE_GLSL, quakeU } from './earth.js';
 
 export let quakes = [], quakePts = null;
+export const strongest = () => quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0];   // of the last 24 hours
 export const waveU = { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun };
 export const waves = new THREE.Mesh(new THREE.SphereGeometry(1.002, 160, 80), new THREE.ShaderMaterial({
   uniforms: waveU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,

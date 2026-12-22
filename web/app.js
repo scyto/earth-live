@@ -20,7 +20,7 @@ import { satU, worker, requestSats, satPts, craft, ships } from './layers/satell
 import { STATIONS } from './orbits.js';
 import { closeUp, craftShown, drawCraft, stations as stationModels } from './layers/craft.js';
 import { along, buildLaunches, drawLaunches, launches } from './layers/launches.js';
-import { quakes, quakePts, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
+import { quakes, quakePts, strongest, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
 import { aurora, events, setAuroraKp, buildAurora, buildEvents } from './layers/aurora.js';
 import { lit, addCity } from './layers/cities.js';
 import { addLabel, drawLabels } from './ui/labels.js';
@@ -30,6 +30,7 @@ import { tickers } from './ui/cards.js';
 import { satPos, stationPos } from './ui/overhead.js';
 import { flight, tourOn, tourUntil, follow, stepFlight, worldOf, toInertial, nextStop, lastTouch } from './ui/tour.js';
 import { stepVisit, visiting } from './ui/visit.js';
+import { chased, stepChase } from './ui/doubletap.js';
 import { updateProbe } from './ui/probe.js';
 import { drawMarker } from './ui/markers.js';
 import { skyNames } from './ui/skyhover.js';
@@ -72,8 +73,8 @@ addLabel('launch', () => { const L = flown(); return L ? worldOf(along(L.track, 
   () => { const L = flown(), s = L ? (sim - L.t) / 1000 : 0; return L ? `<b>${esc(L.name)}</b><em>${s < 5400 ? clockT(s) : ago(s * 1000)} · simulated path</em>` : ''; });
 for (let n = 0; n < 3; n++) addLabel('boost', () => { const L = flown(), b = L && L.back[n], s = L ? (sim - L.t) / 1000 : 0; return b && s > 150 ? worldOf(along(b.track, s, new THREE.Vector3())) : null; },
   () => { const L = flown(), b = L && L.back[n]; if (!b) return ''; const s = (sim - L.t) / 1000; return `<b>${esc(b.serial || 'Booster')}</b><em>${s < b.down ? 'coming back' : b.ok === true ? 'landed' : b.ok === false ? 'landing failed' : 'landing: no result yet'}${b.at ? ' · ' + esc(b.at) : ''}</em>`; });
-addLabel('q', () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? worldOf(st.v) : null; },
-  () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? `<b>M${st.mag.toFixed(1)}</b><em>${esc(st.place.replace(/^.* of /, ''))}</em>` : ''; }, true);
+addLabel('q', () => { const st = strongest(); return st ? worldOf(st.v) : null; },
+  () => { const st = strongest(); return st ? `<b>M${st.mag.toFixed(1)}</b><em>${esc(st.place.replace(/^.* of /, ''))}</em>` : ''; }, true);
 
 const _bp = new THREE.Vector3(), _vs = new THREE.Vector3(), _vq = new THREE.Quaternion(), _vqi = new THREE.Quaternion();
 placeScene();
@@ -134,7 +135,7 @@ function stampLive() {
 const feedState = {}; window.earthFeeds = feedState;
 // For the console and the tests: whether the layers that arrive after the page opens exist yet (null if not) and are being drawn.
 // cloudsMapped: how far the wind has carried the clouds is read from a small map made once, not traced for every pixel.
-window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsMapped: cloudMapped.value === 1, cloudFrames: { ...shownFrames }, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0, skyNames, craft: craftShown() });
+window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsMapped: cloudMapped.value === 1, cloudFrames: { ...shownFrames }, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0, skyNames, craft: craftShown(), following: chased() });
 const srv = { on: false, down: false, due: 0, feeds: {} };   // the local data server, when this page is served by one
 const feedStore = { c: null,
   async open() { try { this.c = this.c || await caches.open('earth-live-feeds-v1'); } catch (e) { this.c = null; } return this.c; },
@@ -345,7 +346,7 @@ renderer.setAnimationLoop(() => {
   controls.autoRotate = !reduce && !tourOn && now - lastTouch > 20000 && vcam.position.length() > 2.6; controls.autoRotateSpeed = 0.17;
   paceControls();
   if (!flight && !(tourOn && follow) && !linked && !visiting()) controls.update(dt);
-  stepVisit(now, dt); drawCraft();
+  stepChase(); stepVisit(now, dt); drawCraft();
   sendLink();
   frame++; if (now - hudAt >= 150) { hudAt = now; hud(); }   // panels a few times a second, whatever the screen's refresh rate
   drawLabels(); for (const t of tickers) t();
