@@ -9,9 +9,9 @@ import { aurora, events } from '../layers/aurora.js';
 import { lit } from '../layers/cities.js';
 import { stationPos, sunPlace } from './overhead.js';
 
-export let flight = null, tourOn = false, tourIdx = -1, tourUntil = 0, follow = null;
+export let flight = null, flights = 0, tourOn = false, tourIdx = -1, tourUntil = 0, follow = null;
 export function flyTo(getDir, dist = 2.4, dur = 3.2, onDone) {
-  const from = vcam.position.clone();
+  const from = vcam.position.clone(); flights++;   // counted, so that others can tell a new one started even if it is over within a frame
   flight = { getDir, from, dist, t0: performance.now(), dur: reduce ? 0.01 : dur, onDone };
   controls.enabled = false;
 }

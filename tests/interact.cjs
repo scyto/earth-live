@@ -97,8 +97,8 @@ srv.listen(0, '127.0.0.1', async () => {
   });
   await step('a double tap zooms into the ground, an icon, a satellite, a station', async () => {
     await click('[data-s="0"]');
-    const cdp = await page.context().newCDPSession(page), dbl = ([x, y]) => page.mouse.dblclick(x, y);
-    const touch = ([x, y]) => { const t = Date.now() / 1000; return Promise.all([0, .05, .15, .2].map((s, i) => cdp.send('Input.dispatchTouchEvent', { type: i % 2 ? 'touchEnd' : 'touchStart', touchPoints: i % 2 ? [] : [{ x, y }], timestamp: t + s }))); };   // timed as a finger would, however slow the frames
+    const cdp = await page.context().newCDPSession(page), dbl = async ([x, y]) => { await page.mouse.move(x, y); const t = Date.now() / 1000; return Promise.all([0, .05, .15, .2].map((s, i) => cdp.send('Input.dispatchMouseEvent', { type: i % 2 ? 'mouseReleased' : 'mousePressed', x, y, button: 'left', buttons: i % 2 ? 0 : 1, clickCount: 1 + (i >> 1), timestamp: t + s }))); };
+    const touch = ([x, y]) => { const t = Date.now() / 1000; return Promise.all([0, .05, .15, .2].map((s, i) => cdp.send('Input.dispatchTouchEvent', { type: i % 2 ? 'touchEnd' : 'touchStart', touchPoints: i % 2 ? [] : [{ x, y }], timestamp: t + s }))); };   // both timed as a hand would, however slow the frames
     // Looks straight down on a direction on the globe from a distance, or tells where a place is on the screen.
     const face = (v, d) => page.evaluate(async ([v, d]) => { const { controls, spin, vcam } = await import('/core/stage.js'), p = vcam.position.clone().set(...v).applyMatrix4(spin.matrixWorld); vcam.position.copy(p.setLength(d)); controls.update(); }, [v, d]);
     const off = v => page.evaluate(async v => { const { spin, vcam } = await import('/core/stage.js'), p = vcam.position.clone().set(...v).applyMatrix4(spin.matrixWorld); return { deg: p.angleTo(vcam.position) * 180 / Math.PI, d: vcam.position.length() }; }, v);
@@ -114,20 +114,30 @@ srv.listen(0, '127.0.0.1', async () => {
     await face(ev, 3); await page.waitForTimeout(600); await touch(await spot(ev)); await landed(2.9);
     const e = await off(ev); if (e.deg > 1 || Math.abs(e.d - 1.45) > .02) throw new Error('the icon was not zoomed into: ' + JSON.stringify(e));
     await page.waitForFunction(() => [...document.querySelectorAll('.tag.ship')].some(t => +t.style.opacity && t.textContent.length > 3), null, { timeout: 8000 }).catch(() => { throw new Error('the icon is not named after the zoom'); });
-    const sat = await page.evaluate(async () => {   // a high satellite, seen beside the globe with no other near it on the screen
+    const lone = () => page.evaluate(async () => {   // a high satellite (the one with a very stretched orbit if possible), seen beside the globe with no other near it on the screen
       const S = await import('/layers/satellites.js'), { controls, spin, vcam } = await import('/core/stage.js'), { satPos } = await import('/ui/overhead.js'); S.satPts.visible = true;
       const all = [...Array(S.satN).keys()].map(satPos), up = vcam.position.clone().set(0, 1, 0), px = p => { const q = p.clone().project(vcam); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; };
-      for (let i = 0; i < all.length; i++) {
-        const p = all[i]; if (!p || p.length() < 3.5 || p.length() > 6 || Math.abs(p.y) > 2) continue;
-        vcam.position.copy(p).applyAxisAngle(up, .5).setLength(13); controls.update(); vcam.updateMatrixWorld(); vcam.matrixWorldInverse.copy(vcam.matrixWorld).invert();
-        const [x, y] = px(p); if (all.every((q, k) => { if (k === i || !q) return true; const [a, b] = px(q); return Math.hypot(a - x, b - y) > 20; })) return { name: S.satNames[i], v: spin.worldToLocal(p.clone()).normalize().toArray(), r: p.length() };
+      const odd = S.satNames.findIndex(n => /^PHASE 3B/.test(n)), order = [...all.keys()]; if (odd >= 0) order.unshift(odd);
+      for (const i of order) {
+        const p = all[i]; if (!p || p.length() < 3 || p.length() > 6 || Math.abs(p.y) > 2) continue;
+        vcam.position.copy(p).applyAxisAngle(up, .42).setLength(13); controls.update(); vcam.updateMatrixWorld(); vcam.matrixWorldInverse.copy(vcam.matrixWorld).invert();
+        const [x, y] = px(p); if (x < 370 || x > 920 || y < 20 || y > 660) continue;   // under a panel
+        if (all.every((q, k) => { if (k === i || !q) return true; const [a, b] = px(q); return Math.hypot(a - x, b - y) > 20; })) return { name: S.satNames[i], v: spin.worldToLocal(p.clone()).normalize().toArray(), r: p.length() };
       }
     });
-    if (!sat) throw new Error('no satellite stands alone'); await page.waitForTimeout(600); await dbl(await spot(sat.v, sat.r));   // the globe may still be gliding
-    await page.waitForFunction(n => window.earthDrawn().following === n, sat.name, { timeout: 8000 }).catch(async () => { throw new Error(`${sat.name} is not followed but ` + await page.evaluate(() => window.earthDrawn().following)); }); await landed();
+    const follow = async () => { const sat = await lone(); if (!sat) throw new Error('no satellite stands alone'); await page.waitForTimeout(600); await dbl(await spot(sat.v, sat.r));   // the globe may still be gliding
+    await page.waitForFunction(n => window.earthDrawn().following === n, sat.name, { timeout: 8000 }).catch(async () => { throw new Error(`${sat.name} is not followed but ` + await page.evaluate(() => window.earthDrawn().following)); }); await landed(); };
+    await follow();
     await page.evaluate(async () => { const c = await import('/core/clock.js'); c.setSim(c.sim + 18e5); }); await page.waitForTimeout(3000);   // half an hour later it is somewhere else
     const o = await page.evaluate(async () => { const S = await import('/layers/satellites.js'), { satPos } = await import('/ui/overhead.js'), { vcam } = await import('/core/stage.js'); return satPos(S.satNames.indexOf(window.earthDrawn().following)).angleTo(vcam.position); });
     if (!(o < .02)) throw new Error('the camera did not stay with the satellite: ' + o);
+    const rose = await page.evaluate(async () => {   // the most stretched orbit in the file: the camera keeps its height above it over some hours
+      const S = await import('/layers/satellites.js'), { satPos } = await import('/ui/overhead.js'), { vcam } = await import('/core/stage.js'), c = await import('/core/clock.js'), i = S.satNames.indexOf(window.earthDrawn().following), gap = () => vcam.position.length() - satPos(i).length();
+      const a = gap(), r = satPos(i).length(); c.setSim(c.sim + 72e5); await new Promise(ok => setTimeout(ok, 3000)); return { a, b: gap(), r, r2: satPos(i).length() }; });
+    if (Math.abs(rose.a - rose.b) > .02) throw new Error('the camera did not keep its height above the satellite: ' + JSON.stringify(rose));
+    await page.evaluate(async () => { const T = await import('/ui/tour.js'), { vcam } = await import('/core/stage.js'); T.flyTo(() => vcam.position.clone().set(0, 0, 1), 2, .001); });   // a flight that is over within one frame, as with reduced motion
+    await page.waitForFunction(() => window.earthDrawn().following === null, null, { timeout: 8000 }).catch(() => { throw new Error('a flight elsewhere did not end the following'); }); await landed();
+    await follow();
     await page.mouse.move(600, 400); await page.mouse.down(); await page.mouse.move(680, 430, { steps: 3 }); await page.mouse.up(); await page.waitForFunction(() => window.earthDrawn().following === null, null, { timeout: 8000 }).catch(() => { throw new Error('a drag did not end the following'); });
     const st = await page.evaluate(async () => { const { stationPos } = await import('/ui/overhead.js'), { spin } = await import('/core/stage.js'); return spin.worldToLocal(stationPos(1)).toArray(); });
     await face(st, 2.4); await page.waitForTimeout(600); await touch(await spot(st, Math.hypot(...st)));

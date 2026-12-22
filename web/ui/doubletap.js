@@ -13,13 +13,13 @@ import { addLabel, occluded } from './labels.js';
 import { markerAt } from './markers.js';
 import { satPos, stationPos } from './overhead.js';
 import { hitEarth, mouse, ray } from './probe.js';
-import { flight, flyTo, setTour, toInertial, tourOn, worldOf } from './tour.js';
+import { flight, flights, flyTo, setTour, toInertial, tourOn, worldOf } from './tour.js';
 import { visit, visiting } from './visit.js';
 
 const QUICK = 350, STILL = 10, SAME = 30;   // milliseconds between the taps; pixels a tap may slide and the second may be off
 const HALF = [54, 28];                      // metres from the middle of each station to its furthest solar panel
 const ABOVE = .3, ALONE = 16;               // how far above a satellite the camera stays, in Earth radii; pixels around one that must hold no other
-let chase = null, chasing = null;           // the satellite being followed, and the flight that leads to it
+let chase = null;                           // the satellite being followed: { i, r: its distance from the Earth's centre, n: which flight leads to it, there: arrived }
 let named = null;                           // { pos, html, item } of what was zoomed into, named until the camera moves away
 const _s = new THREE.Vector3();
 
@@ -29,11 +29,11 @@ function away(p, x, y) {
   _s.copy(p).project(eyeCam()); return _s.z > 1 ? Infinity : Math.hypot((_s.x + 1) / 2 * innerWidth - x, (1 - _s.y) / 2 * innerHeight - y);
 }
 const nearer = () => Math.max(controls.minDistance, 1 + (vcam.position.length() - 1) * .45);
-function go(dir, dist, dur, label = null) { if (tourOn) setTour(false); chase = null; named = label; flyTo(dir, dist, dur); }
+function go(dir, dist, dur, label = null, done) { if (tourOn) setTour(false); chase = null; named = label; flyTo(dir, dist, dur, done); }
 function followSat(i, label) {
   const r = satPos(i).length(); if (r + ABOVE > controls.maxDistance) return;
   let last = satPos(i);   // its orbit can be unknown for a moment after a jump in time
-  go(() => last = satPos(i) || last, r + ABOVE, 2.4, label); chase = i; chasing = flight;
+  go(() => last = satPos(i) || last, r + ABOVE, 2.4, label, () => { if (chase) chase.there = true; }); chase = { i, r, n: flights };
 }
 
 export function zoomInto(x, y, finger) {
@@ -76,11 +76,12 @@ export function zoomInto(x, y, finger) {
 export function stepChase() {
   if (named && vcam.position.length() > 2.6 && !flight && chase === null) named = null;
   if (chase === null) return;
-  if (tourOn || visiting() || (flight && flight !== chasing)) { chase = null; return; }
-  const p = flight ? null : satPos(chase); if (!p) return;
-  vcam.position.copy(toInertial(p).setLength(vcam.position.length())); vcam.lookAt(0, 0, 0);
+  if (tourOn || visiting() || flights !== chase.n || (!flight && !chase.there)) { chase = null; return; }   // sent elsewhere, or stopped on the way by a tap
+  const p = flight ? null : satPos(chase.i); if (!p) return;
+  const r = p.length(), d = vcam.position.length() + r - chase.r; chase.r = r;   // some orbits are long ellipses: rise and sink with it
+  vcam.position.copy(toInertial(p).setLength(Math.max(controls.minDistance, Math.min(controls.maxDistance, d)))); vcam.lookAt(0, 0, 0);
 }
-export const chased = () => chase === null ? null : satNames[chase];
+export const chased = () => chase === null ? null : satNames[chase.i];
 addLabel('ship', () => named && !visiting() && !(named.item && named.item === strongest()) ? named.pos() : null, () => named ? named.html : '');   // the strongest earthquake has its own label
 
 // Timed by when the finger or button moved (timeStamp), so a slow frame does not split a double tap. Taps are told apart here and not by the browser's dblclick, which phones do not send dependably where the page handles touches itself.
