@@ -175,7 +175,7 @@ srv.listen(0, '127.0.0.1', async () => {
       await page.waitForFunction(want => Math.abs(window.earthDrawn().cloudHours - want) < 0.05, 18 - ago, { timeout: 30000 })
         .catch(async () => { throw new Error(`${ago} h ago the clouds should be ${(18 - ago).toFixed(1)} h from their photo, not ${await page.evaluate(() => window.earthDrawn().cloudHours)}`); });
     }
-    const flag = await page.textContent('#wxFlag'); if (/motion stops/.test(flag)) throw new Error('the weather note says the motion stopped: ' + flag);
+    const flag = await page.getAttribute('#wxFlag', 'title'); if (/motion stops/.test(flag)) throw new Error('the weather note says the motion stopped: ' + flag);
     await click('[data-s="1"]');
   });
   await step('hourly clouds: only the newest is fetched live, the pair around any earlier time in the replay', async () => {
@@ -185,7 +185,7 @@ srv.listen(0, '127.0.0.1', async () => {
       const a = Math.floor(t / 36e5) * 36e5;
       await page.waitForFunction(([a, b]) => { const f = window.earthDrawn().cloudFrames; return f.a === a && f.b === b; }, [a, a + 36e5], { timeout: 60000 }).catch(async () => { throw new Error(`${ago} h ago the globe should show the pictures of ${new Date(a).toISOString()} and an hour later, not ${JSON.stringify(await shown())}`); });
     }
-    await page.waitForFunction(() => /between the two/.test(document.querySelector('#wxFlag').textContent), null, { timeout: 30000 }).catch(() => { throw new Error('the note does not say which part of the motion is simulated'); });
+    await page.waitForFunction(() => /between the two/.test(document.querySelector('#wxFlag').title), null, { timeout: 30000 }).catch(() => { throw new Error('the note does not say which part of the motion is simulated'); });
     await click('[data-s="1"]');
     await page.waitForFunction(t => { const f = window.earthDrawn().cloudFrames; return f.a === t && f.b === 0; }, hour0 - 36e5, { timeout: 60000 }).catch(async () => { throw new Error('live, the newest picture alone should be shown, not ' + JSON.stringify(await shown())); });
   });

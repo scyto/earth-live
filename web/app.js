@@ -278,16 +278,16 @@ renderer.setAnimationLoop(() => {
   if (live) {
     U.wT.value = (sim - Date.parse(weather.clouds_time || live.clouds_time || live.fetched)) / 36e5;
     const mv = Math.max(-WMAX, Math.min(WMAX, U.wT.value)), key = mv.toFixed(1) + (Math.abs(U.wT.value) > WMAX) + shownFrames.a + shownFrames.b;
-    if (key !== wxKey && (weather.wind_gfs || live.wind_gfs)) {   // say how far the clouds have been moved, and when the photo is too old to move honestly
+    if (key !== wxKey && (weather.wind_gfs || live.wind_gfs)) {   // for whoever points at "cloud motion" in the footer: how far the clouds have been moved, and when the photo is too old to move honestly
       wxKey = key;
       const cd = weather.clouds_days, days = cd && cd.length ? ` The photos were taken on the ${cd.length > 1 ? cd[0].slice(5) + ' to ' : ''}${cd[cd.length - 1].slice(5)} (UTC) satellite passes.` : '';
       const hrs = Math.abs(mv) < 0.05 ? 'not moved yet' : `moved ${Math.abs(mv).toFixed(1)} h ${mv > 0 ? 'forward' : 'back'}`;
       const old = Math.abs(U.wT.value) > WMAX ? ` The photos are ${Math.round(Math.abs(U.wT.value))} h from the shown time, so motion stops at ${WMAX} h.` : '';
       const wind = weather.wind_gfs || live.wind_gfs, at = t => new Date(t).toISOString().slice(11, 16);
-      if (shownFrames.a) $('wxFlag').textContent = shownFrames.b
+      if (shownFrames.a) $('wxFlag').title = shownFrames.b
         ? `Clouds: real infrared satellite pictures from ${at(shownFrames.a)} and ${at(shownFrames.b)} UTC (NOAA GMGSI). Simulated: their motion between the two, along NOAA GFS winds. Near the poles: daily photos moved by the wind.`
         : `Clouds: a real infrared satellite picture from ${at(shownFrames.a)} UTC (NOAA GMGSI). Simulated: moved ${Math.max(0, (sim - shownFrames.a) / 36e5).toFixed(1)} h since then along NOAA GFS winds (${wind}). Near the poles: daily photos, moved the same way.`;
-      else $('wxFlag').textContent = `Simulated weather: the clouds are real satellite photos, ${hrs} along real NOAA GFS winds (${weather.wind_gfs || live.wind_gfs}).${days}${old}`;
+      else $('wxFlag').title = `Simulated weather: the clouds are real satellite photos, ${hrs} along real NOAA GFS winds (${weather.wind_gfs || live.wind_gfs}).${days}${old}`;
     }
   }
   if (HOLO) {
