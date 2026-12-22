@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { esc } from '../core/dom.js';
 import { RE } from '../core/math.js';
-import { DISPLAY, HOLO, controls, eyeCam, renderer, spin, vcam } from '../core/stage.js';
+import { DISPLAY, HOLO, controls, eyeCam, renderer, root, spin, vcam } from '../core/stage.js';
 import { layerOn } from '../core/state.js';
 import { cityGroup } from '../layers/cities.js';
 import { enlarged, stations } from '../layers/craft.js';
@@ -31,7 +31,8 @@ function away(p, x, y) {
 const nearer = () => Math.max(controls.minDistance, 1 + (vcam.position.length() - 1) * .45);
 function go(dir, dist, dur, label = null, done) { if (tourOn) setTour(false); chase = null; named = label; flyTo(dir, dist, dur, done); }
 function followSat(i, label) {
-  const r = satPos(i).length(); if (r + ABOVE > controls.maxDistance) return;
+  const r = toInertial(satPos(i)).length();   // in the frame the camera moves in: the hologram draws the whole globe at another size
+  if (r + ABOVE > controls.maxDistance) return;
   let last = satPos(i);   // its orbit can be unknown for a moment after a jump in time
   go(() => last = satPos(i) || last, r + ABOVE, 2.4, label, () => { if (chase) chase.there = true; }); chase = { i, r, n: flights };
 }
@@ -44,7 +45,7 @@ export function zoomInto(x, y, finger) {
     let best = -1, near = 1;
     stationIdx.forEach((i, k) => {
       const p = stationPos(k); if (!p) return;
-      const size = stations[k].visible ? HALF[k] * enlarged(k) / (RE * 1000) / p.distanceTo(eyeCam().position) * px : 0;
+      const size = stations[k].visible ? HALF[k] * enlarged(k) * root.scale.x / (RE * 1000) / p.distanceTo(eyeCam().position) * px : 0;
       const d = away(p, x, y) / Math.max(reach, size); if (d < near) { near = d; best = k; }
     });
     if (best >= 0) { if (HOLO) followSat(stationIdx[best], null); else { chase = named = null; visit(best); } return; }
@@ -77,9 +78,9 @@ export function stepChase() {
   if (named && vcam.position.length() > 2.6 && !flight && chase === null) named = null;
   if (chase === null) return;
   if (tourOn || visiting() || flights !== chase.n || (!flight && !chase.there)) { chase = null; return; }   // sent elsewhere, or stopped on the way by a tap
-  const p = flight ? null : satPos(chase.i); if (!p) return;
-  const r = p.length(), d = vcam.position.length() + r - chase.r; chase.r = r;   // some orbits are long ellipses: rise and sink with it
-  vcam.position.copy(toInertial(p).setLength(Math.max(controls.minDistance, Math.min(controls.maxDistance, d)))); vcam.lookAt(0, 0, 0);
+  const w = flight ? null : satPos(chase.i); if (!w) return;
+  const p = toInertial(w), r = p.length(), d = vcam.position.length() + r - chase.r; chase.r = r;   // some orbits are long ellipses: rise and sink with it
+  vcam.position.copy(p.setLength(Math.max(controls.minDistance, Math.min(controls.maxDistance, d)))); vcam.lookAt(0, 0, 0);
 }
 export const chased = () => chase === null ? null : satNames[chase.i];
 addLabel('ship', () => named && !visiting() && !(named.item && named.item === strongest()) ? named.pos() : null, () => named ? named.html : '');   // the strongest earthquake has its own label

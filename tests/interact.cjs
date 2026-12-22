@@ -15,7 +15,8 @@ srv.listen(0, '127.0.0.1', async () => {
   const hour0 = Math.floor(Date.now() / 36e5) * 36e5, frames = [];   // hourly cloud pictures for the last day, the newest an hour old; any picture will do
   for (let h = 25; h >= 1; h--) { const t = new Date(hour0 - h * 36e5).toISOString(); frames.push({ t, file: t.replace(/\D/g, '').slice(0, 10) + '.jpg' }); }
   await page.route(/\/tex\/cloudframes\//, r => r.fulfill({ path: path.join(ROOT, 'tex', 'earth_specular_2048.jpg') }));
-  await page.route(/\/data\/weather\.json/, r => r.fulfill({ json: { clouds_time: new Date(Date.now() - 18 * 36e5).toISOString(), wind_gfs: 'test run', frames } }));   // photos 18 hours old, as on the hosted site
+  const photo = Date.now() - 18 * 36e5;   // fixed, so the steps after it may take as long as they need
+  await page.route(/\/data\/weather\.json/, r => r.fulfill({ json: { clouds_time: new Date(photo).toISOString(), wind_gfs: 'test run', frames } }));   // photos 18 hours old, as on the hosted site
   const click = sel => page.evaluate(q => { const el = document.querySelector(q); if (!el) throw new Error('no element ' + q); el.click(); }, sel);   // straight to the handler: frames are slow without a graphics card
   // For conditions that need an import: waitForFunction takes the promise an async function returns for a yes and does not wait at all.
   const until = async (fn, ms, arg) => { for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(100)) if (await page.evaluate(fn, arg)) return; throw new Error('waited ' + ms + ' ms'); };
@@ -99,8 +100,8 @@ srv.listen(0, '127.0.0.1', async () => {
     await click('[data-s="0"]');
     const cdp = await page.context().newCDPSession(page), dbl = async ([x, y]) => { await page.mouse.move(x, y); const t = Date.now() / 1000; return Promise.all([0, .05, .15, .2].map((s, i) => cdp.send('Input.dispatchMouseEvent', { type: i % 2 ? 'mouseReleased' : 'mousePressed', x, y, button: 'left', buttons: i % 2 ? 0 : 1, clickCount: 1 + (i >> 1), timestamp: t + s }))); };
     const touch = ([x, y]) => { const t = Date.now() / 1000; return Promise.all([0, .05, .15, .2].map((s, i) => cdp.send('Input.dispatchTouchEvent', { type: i % 2 ? 'touchEnd' : 'touchStart', touchPoints: i % 2 ? [] : [{ x, y }], timestamp: t + s }))); };   // both timed as a hand would, however slow the frames
-    // Looks straight down on a direction on the globe from a distance, or tells where a place is on the screen.
-    const face = (v, d) => page.evaluate(async ([v, d]) => { const { controls, spin, vcam } = await import('/core/stage.js'), p = vcam.position.clone().set(...v).applyMatrix4(spin.matrixWorld); vcam.position.copy(p.setLength(d)); controls.update(); }, [v, d]);
+    // Looks straight down on a direction (once the glide of an earlier drag is over) on the globe from a distance, or tells where a place is on the screen.
+    const face = (v, d) => page.evaluate(async ([v, d]) => { const { controls, spin, vcam } = await import('/core/stage.js'), p = vcam.position.clone().set(...v).applyMatrix4(spin.matrixWorld); controls.autoRotate = false; for (let i = 0; i < 200; i++) controls.update(); vcam.position.copy(p.setLength(d)); controls.update(); }, [v, d]);
     const off = v => page.evaluate(async v => { const { spin, vcam } = await import('/core/stage.js'), p = vcam.position.clone().set(...v).applyMatrix4(spin.matrixWorld); return { deg: p.angleTo(vcam.position) * 180 / Math.PI, d: vcam.position.length() }; }, v);
     const landed = (below = 99) => until(async d => !(await import('/ui/tour.js')).flight && (await import('/core/stage.js')).vcam.position.length() < d, 30000, below);
     const spot = (v, r = 1) => page.evaluate(async ([v, r]) => { const { spin, vcam } = await import('/core/stage.js'), p = vcam.position.clone().set(...v).setLength(r).applyMatrix4(spin.matrixWorld); vcam.updateMatrixWorld(); p.project(vcam); return [(p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight]; }, [v, r]);
@@ -170,7 +171,7 @@ srv.listen(0, '127.0.0.1', async () => {
   await step('clouds keep moving through the whole 24 hour replay', async () => {
     await click('[data-s="0"]');   // paused, so the hours below are the ones shown
     for (const ago of [23.9, 23, 12, 1, 0.1]) {
-      await page.evaluate(async h => { const c = await import('/core/clock.js'); c.setSim(Date.now() - h * 36e5); }, ago);
+      await page.evaluate(async t => { const c = await import('/core/clock.js'); c.setSim(t); }, photo + (18 - ago) * 36e5);
       await page.waitForFunction(want => Math.abs(window.earthDrawn().cloudHours - want) < 0.05, 18 - ago, { timeout: 30000 })
         .catch(async () => { throw new Error(`${ago} h ago the clouds should be ${(18 - ago).toFixed(1)} h from their photo, not ${await page.evaluate(() => window.earthDrawn().cloudHours)}`); });
     }
