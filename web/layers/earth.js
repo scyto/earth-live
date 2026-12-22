@@ -16,6 +16,7 @@ export const CLOUD_GLSL = `
   const float WMAX = ${WMAX}.;
   uniform float wT, wOn, hasWind, mapped; uniform sampler2D wind, cloudFrom;
   uniform float frOn; uniform sampler2D frA, frB; uniform vec3 frT;   // hourly pictures: hours since frA, hours until frB, share of frB
+  uniform float fine; uniform sampler2D fineTex;                       // simulated detail up close (cloudfine.js), 0 = none
   vec2 flowAt(vec2 uv){
     float lat = (uv.y - 0.5)*3.14159;
     if (hasWind > 0.5) {                                                // real GFS winds, m/s
@@ -41,21 +42,33 @@ export const CLOUD_GLSL = `
     return p;
   }
   float frHours(float h){ return abs(h) < 1. ? 1. : h; }   // between two pictures an hour apart: the wind of that hour, whatever the minute
+  // A cloud picture at uv. Up close, noise that belongs to the picture (so it travels with the cloud) frays the edges of the
+  // cloud and mottles its top; where there is no cloud there is nothing to shape, and clear sky stays clear.
+  float fineAt(sampler2D t, vec2 uv){
+    if (fine <= 0.) return texture2D(t, uv).r;
+    // two sizes that do not line up, so the repeat does not show; roughly round at 40 degrees, a little wide at the equator
+    vec3 n = (texture2D(fineTex, uv*vec2(60., 40.)).rgb*0.6 + texture2D(fineTex, uv*vec2(19., 13.) + 0.37).gbr*0.6 - 0.6)*fine;
+    float c = texture2D(t, uv + n.xy*vec2(0.0005, 0.001)).r;
+    return max(c + n.z*0.55*smoothstep(0.03, 0.25, c)*(1. - 0.5*smoothstep(0.5, 1., c)), 0.);
+  }
   // One sample keeps the clouds as sharp as the photo (the old method blended two shifted copies, which blurred them).
   float cloudAt(sampler2D t, vec2 uv){
     // Two journeys: since the daily photo was taken, and per hour since the last hourly picture. mapped: they have been worked
     // out already (see cloudflow.js). The cloud maps repeat in longitude, so there is no seam at the date line.
     vec4 go = vec4(0.);
     if (wOn > 0.5) go = mapped > 0.5 ? texture2D(cloudFrom, uv) : vec4(cloudOrigin(uv, wT) - uv, frOn > 0.5 ? (cloudOrigin(uv, frHours(frT.x)) - uv)/frHours(frT.x) : vec2(0.));
-    float c = texture2D(t, uv + go.xy).r;
+    float c = fineAt(t, uv + go.xy);
     if (frOn < 0.5) return c;
-    float hour = mix(texture2D(frA, uv + go.zw*frT.x).r, texture2D(frB, uv - go.zw*frT.y).r, frT.z);
+    float hour = fineAt(frA, uv + go.zw*frT.x);
+    if (frT.z > 0.) hour = mix(hour, fineAt(frB, uv - go.zw*frT.y), frT.z);   // live there is only the newest picture
     return mix(hour, c, smoothstep(${EDGE[0]}., ${EDGE[1]}., abs(uv.y - 0.5)*180.));   // the daily photo towards the poles, where these satellites do not see
   }
   float cloudK(float c){ c = smoothstep(0.06, 0.78, c); return c*(0.35 + 0.65*c)*1.25 > 1. ? 1. : c*(0.35 + 0.65*c)*1.25; }   // contrast curve: thin haze drops out, thick cloud goes solid`;
 T.cloud.wrapS = THREE.RepeatWrapping;
 // How far each place's cloud has come along the wind, worked out once per change of time (cloudflow.js), and whether to use it.
 export const cloudFrom = { value: null }, cloudMapped = { value: 0 };
+// Simulated fine detail up close: how much of it, and its noise picture (cloudfine.js).
+export const cloudFine = { fine: { value: 0 }, fineTex: { value: null } };
 // The hourly cloud pictures on show (cloudframes.js sets them; without any, the daily photo covers the whole globe).
 export const frameU = { frOn: { value: 0 }, frA: { value: null }, frB: { value: null }, frT: { value: new THREE.Vector3() } };
 // recent earthquakes, shared by the wave rings and the surface ripple: xyz = epicentre direction, w = magnitude; qa = age in seconds (-1 = unused)
@@ -68,7 +81,7 @@ export const quakeU = { qp: { value: Array.from({ length: MAXW }, () => new THRE
 export const QUAKE_GLSL = `
   float quakeAng(vec3 n, vec3 q){ return degrees(2.*asin(min(1., length(n - q)*0.5))); }`;
 export const earthMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom, ...frameU },
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, day: { value: T.day }, night: { value: T.night }, nrm: { value: T.nrm }, spec: { value: T.spec }, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom, ...cloudFine, ...frameU },
   vertexShader: `
     varying vec2 vUv; varying vec3 vN, vT, vB, vP, vO;
     void main(){
