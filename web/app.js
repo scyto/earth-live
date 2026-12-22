@@ -6,7 +6,7 @@ import { D2R, RE } from './core/math.js';
 import { llv, radec } from './core/geo.js';
 import { astro } from './core/astro.js';
 import './data/places.js';
-import { renderer, DPR, scene, camera, HOLO, QS, DISPLAY, LIGHT, root, vcam, HOLO_DIST, controls, composer, spin, U, mirror, mirrorCam, holoAim } from './core/stage.js';
+import { renderer, DPR, scene, camera, HOLO, QS, DISPLAY, LIGHT, root, vcam, HOLO_DIST, controls, paceControls, composer, spin, U, mirror, mirrorCam, holoAim } from './core/stage.js';
 import { prog, getFile, afterFirst, firstIn } from './core/loading.js';
 import { live, setLive, layerOn } from './core/state.js';
 import { sim, speed, A, setSim, setAstro } from './core/clock.js';
@@ -343,6 +343,7 @@ renderer.setAnimationLoop(() => {
   stepFlight(now);
   // one calm turn every ~6 minutes when idle, at any refresh rate; not while zoomed in on a place, where it would carry the place out of view
   controls.autoRotate = !reduce && !tourOn && now - lastTouch > 20000 && vcam.position.length() > 2.6; controls.autoRotateSpeed = 0.17;
+  paceControls();
   if (!flight && !(tourOn && follow) && !linked && !visiting()) controls.update(dt);
   stepVisit(now, dt); drawCraft();
   sendLink();
