@@ -25,7 +25,7 @@ const line = (pts, color, age) => {
   const dots = new THREE.BufferGeometry(), many = [], when = []; for (let i = 0; i < n; i++) for (let k = 0; k < 6; k++) { const u = k / 6, a = pts[i], b = pts[i + 1]; many.push(...a.p.map((x, j) => x + (b.p[j] - x) * u)); when.push(a.t + (b.t - a.t) * u); }
   dots.setAttribute('position', new THREE.Float32BufferAttribute(many, 3)); dots.setAttribute('at', new THREE.Float32BufferAttribute(when, 1));
   const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { age, tint: { value: new THREE.Color(color) }, px: { value: DPR } },
-    vertexShader: 'attribute float at; uniform float age, px; varying float vAt; void main(){ vAt = at; gl_PointSize = (2.4 + 4.*exp((at - age)/8.))*px; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    vertexShader: 'attribute float at; uniform float age, px; varying float vAt; void main(){ vAt = at; gl_PointSize = (2.4 + 4.*exp(min(0., at - age)/8.))*px; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: `uniform float age; uniform vec3 tint; varying float vAt; void main(){ if (vAt > age) discard;
       float head = exp((vAt - age)/25.), fade = 1. - smoothstep(${SHOWN_H * 3600 - 1800}., ${SHOWN_H * 3600}., age); gl_FragColor = vec4(mix(tint, vec3(${LIGHT ? '0.' : '1.'}), head*.7), max(.8, head)*fade); }` });
   const both = new THREE.Group(); both.add(new THREE.LineSegments(g, mat), new THREE.Points(dots, mat)); return both;
