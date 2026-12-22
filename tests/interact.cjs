@@ -157,12 +157,21 @@ srv.listen(0, '127.0.0.1', async () => {
     const craft = () => page.evaluate(() => window.earthDrawn().craft);
     const said = page.evaluate(() => new Promise(ok => { const c = new BroadcastChannel('earth-live'); let far = 0; c.onmessage = e => { if (e.data.p) far = Math.hypot(...e.data.p); if (far && window.earthDrawn().craft.times > 2000 && far > 1.85) { c.close(); clearInterval(t); ok(far); } }; const t = setInterval(() => c.postMessage({ hi: 1 }), 500); setTimeout(() => { clearInterval(t); ok(-far); }, 90000); })).catch(() => -1);   // plays the part of a second screen
     await click('[data-s="0"]'); await page.evaluate(async () => { const c = await import('/core/clock.js'); c.setSim(c.sim - 36e5); });   // paused right after a jump: there is no motion to tell the direction from
+    const tiles = /gibs\.earthdata\.nasa\.gov/; await page.route(tiles, r => r.fulfill({ path: path.join(ROOT, 'tex', 'wind.png'), headers: { 'access-control-allow-origin': '*' } }));   // any picture will do
+    await page.evaluate(async () => { (await import('/layers/surface.js')).DET.off = 0; });
     for (const [k, name] of [[0, 'iss'], [1, 'tiangong']]) {
       await click(`#station${k} .close`);
       await page.waitForFunction(([i, n]) => { const c = window.earthDrawn().craft; return c.closeUp === i && c[n] && /times its real size/.test(document.querySelector('#visitS').textContent); }, [k, name], { timeout: 60000 }).catch(async () => { throw new Error(name + ' was not reached: ' + JSON.stringify(await craft())); });
       const c = await craft(), ship = k ? /^Tianzhou-/ : /^Progress MS-/; if (!c.ships.some(n => ship.test(n))) throw new Error('no cargo ship at the station: ' + c.ships);   // both are in the shipped orbit file
       if (c.times < 1500 || c.times > 4000) throw new Error('drawn ' + c.times + ' times its size');
+      // The view is slanted here: the sharper map has to be fetched for the ground on screen, not for the ground beneath the camera.
+      const got = () => page.evaluate(async () => { const [{ DET }, { vcam, spin }] = await Promise.all([import('/layers/surface.js'), import('/core/stage.js')]);
+        const p = spin.worldToLocal(vcam.position.clone()), v = spin.worldToLocal(vcam.position.clone().set(0, -.5, .5).unproject(vcam)).sub(p).normalize(), b = v.dot(p), q = p.addScaledVector(v, -b - Math.sqrt(b * b - p.lengthSq() + 1));
+        const lat = Math.asin(q.y) * 57.29578, lon = Math.atan2(-q.z, q.x) * 57.29578, a = DET.at;
+        return { lat, lon, patch: a, ok: !!a && a.z >= 5 && Math.abs(lat - a.lat) < a.tall / 2 && Math.abs(((lon - a.lon + 540) % 360 + 360) % 360 - 180) < a.wide / 2 }; });
+      let on; for (let i = 0; i < 30 && !(on = await got()).ok; i++) await page.waitForTimeout(1000); if (!on.ok) throw new Error('no sharper map on the ground below ' + name + ': ' + JSON.stringify(on));
     }
+    await page.unroute(tiles);
     const far = await said; if (far < 0) throw new Error('a second screen is sent to the close-up too, ' + -far + ' from the centre');
     await click('[data-s="1"]');
     const facing = () => page.evaluate(async () => (await import('/core/stage.js')).vcam.position.toArray().map(x => +x.toFixed(4)).join());
