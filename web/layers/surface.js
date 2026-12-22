@@ -5,7 +5,8 @@ import { DPR, LIGHT, U, eyeCam, renderer, root, spin } from '../core/stage.js';
 import { aniso, tex } from '../core/loading.js';
 import { layerOn } from '../core/state.js';
 import { speed } from '../core/clock.js';
-import { CLOUD_GLSL, T, earthMat, quakeU, cloudFrom, cloudMapped, frameU } from './earth.js';
+import { setFine } from './cloudfine.js';
+import { CLOUD_GLSL, T, earthMat, quakeU, cloudFrom, cloudMapped, cloudFine, frameU } from './earth.js';
 
 // The shipped day map is about 10 km per pixel. Once the view is closer than that can show, the page fetches only the
 // 16 NASA Blue Marble tiles (512 px each, up to about 500 m per pixel) that cover what is on screen, paints them into
@@ -67,10 +68,11 @@ export function tiltedView(cam) {
 export function updateDetail(now) {
   DET.fade += (DET.target - DET.fade) * 0.08; earthMat.uniforms.detOn.value = DET.fade < 0.004 ? 0 : DET.fade;
   if (now - DET.last < 250) return; DET.last = now;
-  if (layerOn.detail === false || speed > 60 || now < DET.off || LIGHT) { DET.target = 0; return; }
   const cam = eyeCam(), p = spin.worldToLocal(_dv.copy(cam.position)), d = p.length(), half = Math.tan(cam.fov * D2R / 2);
   const tilt = tiltedView(cam);
   const degPx = tilt ? tilt.degPx : (d - 1) * 2 * half / (innerHeight * DPR) / D2R;                      // degrees of ground per real screen pixel, straight down
+  setFine(degPx * 111.2);
+  if (layerOn.detail === false || speed > 60 || now < DET.off || LIGHT) { DET.target = 0; return; }
   const lat = tilt ? tilt.lat : Math.asin(p.y / d) / D2R, lon = tilt ? tilt.lon : Math.atan2(-p.z, p.x) / D2R;
   // How far up and sideways the ground on screen reaches, as an angle at the Earth's centre: the ray through the edge of the
   // window is followed to where it meets the globe. Ground more than 40 degrees away is seen too slanted for extra detail to show.
@@ -118,7 +120,7 @@ export const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthM
 spin.add(earth);
 
 export const cloudMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud }, night: { value: T.night }, mapped: cloudMapped, cloudFrom, ...frameU }, transparent: true, depthWrite: false,
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud }, night: { value: T.night }, mapped: cloudMapped, cloudFrom, ...cloudFine, ...frameU }, transparent: true, depthWrite: false,
   vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
     void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `uniform sampler2D cloud, night; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;
@@ -130,6 +132,11 @@ export const cloudMat = new THREE.ShaderMaterial({
       vec3 sunCol = mix(vec3(1.0,0.5,0.28), vec3(1.0), smoothstep(-0.02, 0.16, mu));
       vec3 V = normalize(cameraPosition - vP);
       float edge = smoothstep(0.0, 0.3, dot(N, V));
+      if (fine > 0.) {   // up close the tops get relief: brighter where the cloud rises towards the sun, darker behind a higher part
+        vec3 L = normalize(sun), E = normalize(vec3(N.z, 0., -N.x) + vec3(1e-5, 0., 0.));
+        float cl = max(length(N.xz), 0.1);
+        lit *= clamp(1. + fine*3.*(thick - cloudAt(cloud, vUv + vec2(dot(L, E)/cl*0.00015, dot(L, cross(N, E))*0.0003))), 0.4, 1.2);
+      }
       // At night: a faint grey-blue, as under a full moon whatever the Moon does, so that cloud does not look like a hole in the city
       // lights; and the glow of the cities beneath, spread out by the cloud (a blurred reading of the lights).
       vec3 dark = vec3(0.045,0.053,0.071)*(0.35 + 0.65*thick) + pow(texture2D(night, vUv, 4.).rgb, vec3(1.35))*vec3(1.0,0.8,0.52)*0.8;

@@ -171,6 +171,7 @@ srv.listen(0, '127.0.0.1', async () => {
         return { lat, lon, patch: a, ok: !!a && a.z >= 5 && Math.abs(lat - a.lat) < a.tall / 2 && Math.abs(((lon - a.lon + 540) % 360 + 360) % 360 - 180) < a.wide / 2 }; });
       let on; for (let i = 0; i < 30 && !(on = await got()).ok; i++) await page.waitForTimeout(1000); if (!on.ok) throw new Error('no sharper map on the ground below ' + name + ': ' + JSON.stringify(on));
     }
+    const fine = () => page.evaluate(async () => (await import('/layers/earth.js')).cloudFine.fine.value); if (!(await fine() > 0)) throw new Error('the clouds have no fine detail up close');
     await page.unroute(tiles);
     const far = await said; if (far < 0) throw new Error('a second screen is sent to the close-up too, ' + -far + ' from the centre');
     await click('[data-s="1"]');
@@ -178,6 +179,7 @@ srv.listen(0, '127.0.0.1', async () => {
     const a = await facing(); await page.mouse.move(640, 420); await page.mouse.down(); await page.mouse.move(500, 380, { steps: 3 }); await page.mouse.up(); await page.waitForTimeout(1500); if (await facing() === a) throw new Error('a drag did not turn the view');
     await page.keyboard.press('Escape');
     await until(async () => window.earthDrawn().craft.closeUp === null && getComputedStyle(document.querySelector('#visit')).display === 'none' && (await import('/core/stage.js')).vcam.position.length() > 2 && (await import('/core/stage.js')).controls.enabled, 60000).catch(() => { throw new Error('Escape did not lead back to the globe'); });
+    await until(async () => (await import('/layers/earth.js')).cloudFine.fine.value === 0, 60000).catch(() => { throw new Error('the simulated cloud detail stays on from far away'); });
   });
   await step('drag and zoom', async () => { await page.mouse.down(); await page.mouse.move(760, 430, { steps: 6 }); await page.mouse.up(); await page.mouse.wheel(0, -600); await page.waitForTimeout(800); });
   await step('layer switches off and on', async () => { await click('#layB'); const n = await page.$$eval('#layers button[data-l]', b => b.length); if (!n) throw new Error('no layer switches'); for (let i = 1; i <= n; i++) { await click(`#layers button[data-l]:nth-of-type(${i})`); await page.waitForTimeout(80); await click(`#layers button[data-l]:nth-of-type(${i})`); } });

@@ -13,7 +13,7 @@ import { labels } from './labels.js';
 export const LAYERS = [
   ['clouds', 'Clouds (real, last 24 h)', '#ffffff', v => U.cOn.target = +v],
   ['detail', 'Sharper land and city lights when zoomed in', '#8fd0a0', v => { if (!v) DET.target = 0; }],
-  ['wind', 'Cloud motion between pictures (simulated)', '#c9b8ff', v => { U.wOn.value = +v; }],
+  ['wind', 'Cloud motion and fine detail (simulated)', '#c9b8ff', v => { U.wOn.value = +v; }],
   ['sats', 'Satellites', '#9db6ff', v => satPts && (satPts.visible = v)],
   ['iss', 'Space stations and ships', '#ffd479', v => stationRings.forEach(r => { r.visible = v; })],
   ['quakes', 'Earthquakes', '#ff6a4d', v => { quakePts && (quakePts.visible = v); shakeGroup.visible = v; }],
