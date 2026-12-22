@@ -10,7 +10,7 @@ import { CLOUD_GLSL, T, earthMat, quakeU, cloudFrom, cloudMapped, frameU } from 
 // The shipped day map is about 10 km per pixel. Once the view is closer than that can show, the page fetches only the
 // 16 NASA Blue Marble tiles (512 px each, up to about 500 m per pixel) that cover what is on screen, paints them into
 // one 2048 px texture and blends it over the base map. Nothing is fetched at the normal view or while time runs fast.
-export const DET = { key: '', want: '', wantAt: 0, loading: '', gen: 0, fade: 0, target: 0, off: 0, last: 0, warned: false, cache: new Map() };
+export const DET = { key: '', want: '', wantAt: 0, loading: '', gen: 0, fade: 0, target: 0, off: 0, last: 0, warned: false, at: null, cache: new Map() };
 export const DET_W = renderer.capabilities.maxTextureSize >= 8192 ? 10 : 8, DET_H = 6;   // the patch is at most 10 by 6 tiles: wide, like the screen
 export const detMake = () => { const c = document.createElement('canvas'); c.width = c.height = 512; const t = new THREE.CanvasTexture(c);   // resized to fit each patch, so only what is used is sent to the GPU
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return { cv: c, ctx: c.getContext('2d'), tex: t }; };   // mipmapped, so a patch sharper than the screen does not shimmer
@@ -41,28 +41,57 @@ export function detTile(url, night) {
   return p;
 }
 export const _dv = new THREE.Vector3();
+// The ground on screen when the camera does not look straight down, as beside a space station: rays through a grid of points on
+// the screen are followed to the globe. Returns the middle and size of that area in degrees, the degrees of ground per screen
+// pixel, and how high the Sun stands over it; null when the camera does look down, or hardly any ground is in view.
+const _ray = new THREE.Vector3(), _eye = new THREE.Vector3(), _hit = new THREE.Vector3(), NX = 13, NY = 9;
+const share = (a, k) => a[Math.round(k * (a.length - 1))];
+export function tiltedView(cam) {
+  const p = spin.worldToLocal(_eye.copy(cam.position)), d = p.length();
+  const dir = (x, y) => spin.worldToLocal(_ray.set(x, y, 0.5).unproject(cam)).sub(p).normalize();
+  if (dir(0, 0).dot(p) < -0.985 * d) return null;
+  const lats = [], lons = [], px = [], suns = [], pixel = 2 * Math.tan(cam.fov * D2R / 2) / (innerHeight * DPR); let lon0 = null;
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const v = dir(i / (NX - 1) * 2 - 1, j / (NY - 1) * 2 - 1), b = v.dot(p), q = b * b - d * d + 1; if (b > 0 || q < 0) continue;
+    const far = -b - Math.sqrt(q); _hit.copy(p).addScaledVector(v, far); if (-_hit.dot(v) < 0.2) continue;   // near the horizon the ground is too slanted for detail to show
+    const lon = Math.atan2(-_hit.z, _hit.x) / D2R; if (lon0 === null) lon0 = lon;
+    lats.push(Math.asin(Math.max(-1, Math.min(1, _hit.y))) / D2R); lons.push(lon0 + ((lon - lon0 + 540) % 360) - 180); px.push(far * pixel / D2R);
+    suns.push(_hit.transformDirection(spin.matrixWorld).dot(U.sun.value));
+  }
+  if (px.length < 12) return null;
+  for (const a of [lats, lons, px, suns]) a.sort((m, n) => m - n);
+  // the outermost few points are left out, so that one far corner does not cost the whole view a level of sharpness
+  const [s, n, w, e] = [share(lats, .04), share(lats, .96), share(lons, .04), share(lons, .96)];
+  return { lat: (s + n) / 2, lon: (w + e) / 2, tall: n - s, wide: e - w, degPx: share(px, .5), low: suns[0], high: suns[suns.length - 1] };
+}
 export function updateDetail(now) {
   DET.fade += (DET.target - DET.fade) * 0.08; earthMat.uniforms.detOn.value = DET.fade < 0.004 ? 0 : DET.fade;
   if (now - DET.last < 250) return; DET.last = now;
   if (layerOn.detail === false || speed > 60 || now < DET.off || LIGHT) { DET.target = 0; return; }
   const cam = eyeCam(), p = spin.worldToLocal(_dv.copy(cam.position)), d = p.length(), half = Math.tan(cam.fov * D2R / 2);
-  const degPx = (d - 1) * 2 * half / (innerHeight * DPR) / D2R;                      // degrees of ground per real screen pixel, straight down
-  const lat = Math.asin(p.y / d) / D2R, lon = Math.atan2(-p.z, p.x) / D2R;
+  const tilt = tiltedView(cam);
+  const degPx = tilt ? tilt.degPx : (d - 1) * 2 * half / (innerHeight * DPR) / D2R;                      // degrees of ground per real screen pixel, straight down
+  const lat = tilt ? tilt.lat : Math.asin(p.y / d) / D2R, lon = tilt ? tilt.lon : Math.atan2(-p.z, p.x) / D2R;
   // How far up and sideways the ground on screen reaches, as an angle at the Earth's centre: the ray through the edge of the
   // window is followed to where it meets the globe. Ground more than 40 degrees away is seen too slanted for extra detail to show.
   const reach = t => { const th = Math.atan(t), s = d * Math.sin(th); return Math.min(0.7, s >= 1 ? Math.acos(1 / d) : Math.asin(s) - th); };
   const vV = reach(half), vH = reach(half * cam.aspect);
   // 10% extra so the soft edge of the patch stays off screen; meridians close in away from the equator, so the far edge of the view sets the width
-  const needLat = 2.2 * vV / D2R, needLon = 2.2 * vH / D2R / Math.max(0.25, Math.cos(Math.min(1.4, Math.abs(lat) * D2R + vV * 0.6)));
+  const needLat = tilt ? tilt.tall : 2.2 * vV / D2R, needLon = tilt ? tilt.wide : 2.2 * vH / D2R / Math.max(0.25, Math.cos(Math.min(1.4, Math.abs(lat) * D2R + vV * 0.6)));
   // Take the sharpest level the screen can show (allowing a little extra) for which a patch of at most 10 by 6 tiles covers the view.
   // One tile more than the bare width, because tiles sit on a fixed grid and the view is rarely centred on it.
   const z0 = Math.min(7, Math.floor(Math.log2(0.5625 * 1.7 / degPx)));
   let z = z0, nc = 0, nr = 0, span = 0;
-  for (; z >= 4; z--) { span = 288 / 2 ** z; nc = Math.max(2, Math.ceil(needLon / span) + 1); nr = Math.max(2, Math.ceil(needLat / span) + 1); if (nc <= DET_W && nr <= DET_H) break; }
+  for (; z >= 4; z--) { span = 288 / 2 ** z; nc = Math.max(2, Math.ceil(needLon / span) + 1); nr = Math.max(2, Math.ceil(needLat / span) + 1);
+    if (tilt && needLon / span < DET_W * 1.1 && needLat / span < DET_H * 1.1) { nc = Math.min(nc, DET_W); nr = Math.min(nr, DET_H); }   // the soft edge may fall on the far, slanted ground
+    if (nc <= DET_W && nr <= DET_H) break; }
   if (z < 4 && z0 >= 4) { z = 4; span = 18; nc = Math.min(nc, DET_W); nr = Math.min(nr, DET_H); }   // near the poles no patch is wide enough: sharpen the middle of the view and let it fade out
   if (z < 4) { DET.target = 0; return; }   // levels 0 to 3 are no sharper than the base map
   const mu = p.normalize().transformDirection(spin.matrixWorld).dot(U.sun.value);   // > 0: the centre of the view is in daylight
-  const day = mu > -0.25, night = mu < 0.25;                                          // fetch only the map that can be seen; both near the day/night line
+  const day = (tilt ? tilt.high : mu) > -0.25, night = (tilt ? tilt.low : mu) < 0.25;                                          // fetch only the map that can be seen; both near the day/night line
+  // Beside a station the view turns and moves along all the time: keep the patch for as long as it still covers the view.
+  if (tilt && DET.at && DET.at.z === z && (DET.at.day || !day) && (DET.at.night || !night) && Math.abs(lat - DET.at.lat) + needLat / 2 < DET.at.tall / 2
+    && Math.abs(((lon - DET.at.lon + 540) % 360 + 360) % 360 - 180) + needLon / 2 < DET.at.wide / 2) { DET.want = ''; DET.target = 1; return; }
   const cols = 360 / span, rows = 180 / span;
   const c0 = ((Math.round((lon + 180) / span - nc / 2) % cols) + cols) % cols, r0 = Math.min(rows - nr, Math.max(0, Math.round((90 - lat) / span - nr / 2)));
   const key = z + '/' + nc + 'x' + nr + '/' + r0 + '/' + c0 + (day ? 'd' : '') + (night ? 'n' : '');
@@ -78,6 +107,7 @@ export function updateDetail(now) {
       ims.forEach((im, k) => t.ctx.drawImage(im, (k % nc) * 512, Math.floor(k / nc) * 512, 512, 512)); t.tex.needsUpdate = true; }
     earthMat.uniforms.detRect.value.set(c0 * span / 360, 1 - (r0 + nr) * span / 180, nc * span / 360, nr * span / 180);
     earthMat.uniforms.detSets.value.set(D ? 1 : 0, N ? 1 : 0);
+    DET.at = { z, day, night, lat: 90 - (r0 + nr / 2) * span, lon: (c0 + nc / 2) * span - 180, tall: nr * span, wide: nc * span };   // the patch now on the globe
     DET.key = key; DET.target = 1;
   }).catch(err => {
     DET.off = performance.now() + 60000;   // try again in a minute
