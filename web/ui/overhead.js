@@ -36,5 +36,5 @@ export function satPos(k) {
 }
 // Whether a place in the world is in the Earth's shadow: behind the Earth as seen from the Sun, and no further out than its edge.
 export function shaded(p) { const d = p.dot(U.sun.value); return d < 0 && p.lengthSq() - d * d < root.scale.x * root.scale.x; }
-export const satText = p => `${Math.round((p.length() / root.scale.x - 1) * RE).toLocaleString()} km up${shaded(p) ? ', in Earth\'s shadow' : ''}`;
+export const satText = p => `${Math.round((p.length() / root.scale.x - 1) * RE).toLocaleString()} km up`;
 export const stationPos = s => satPos(stationIdx[s]);   // 0 = ISS, 1 = Tiangong

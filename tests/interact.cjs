@@ -66,10 +66,10 @@ srv.listen(0, '127.0.0.1', async () => {
     if (!got.every(s => s.alt > 300 && s.alt < 480)) throw new Error('altitudes ' + JSON.stringify(got));
     if (!/Progress MS-34/.test(got[0].here) || !/Tianzhou-10/.test(got[1].here)) throw new Error('ships in the shipped orbit file are not at their stations: ' + JSON.stringify(got));
   });
-  await step('a satellite behind the Earth is said to be in its shadow, one in sunlight is not', async () => {
-    const got = await page.evaluate(async () => { const { U } = await import('/core/stage.js'), { satText } = await import('/ui/overhead.js'), s = U.sun.value.clone().normalize(), side = s.clone().set(-s.z, 0, s.x).normalize();
-      return [s.clone().multiplyScalar(-1.1), s.clone().multiplyScalar(1.1), side.multiplyScalar(1.1).addScaledVector(s, -.2)].map(satText); });
-    if (got.join('|') !== "637 km up, in Earth's shadow|637 km up|752 km up") throw new Error(got.join('|'));
+  await step('a place behind the Earth is in its shadow, one in sunlight is not, and heights are right', async () => {
+    const got = await page.evaluate(async () => { const { U } = await import('/core/stage.js'), { satText, shaded } = await import('/ui/overhead.js'), s = U.sun.value.clone().normalize(), side = s.clone().set(-s.z, 0, s.x).normalize();
+      return [s.clone().multiplyScalar(-1.1), s.clone().multiplyScalar(1.1), side.multiplyScalar(1.1).addScaledVector(s, -.2)].map(p => satText(p) + (shaded(p) ? ', shaded' : '')); });
+    if (got.join('|') !== "637 km up, shaded|637 km up|752 km up") throw new Error(got.join('|'));
   });
   await step('a rocket launch: mark, simulated climb, booster landing, and the card', async () => {
     const T = await page.evaluate(async () => {
