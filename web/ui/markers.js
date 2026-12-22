@@ -33,19 +33,24 @@ export const launchWhen = L => {   // when, as seen from the shown time
 };
 const launchText = L => `${esc(L.name)} · ${esc(L.goal)} · ${launchWhen(L)} · ${esc(L.site)}`;
 
-// What the icon nearest the pointer says, or '' when none is in reach. Remembers it for the ring.
-export function markerText(x, y) {
+// The icon nearest a place on the screen, or null when none is in reach; slack: pixels around an icon's edge that still count.
+export function markerAt(x, y, slack) {
   let best = null, near = Infinity, more = 0;
   const look = (item, size, text) => {
     if (!place(item.v)) return;
-    const d = Math.hypot(_p.x - x, _p.y - y); if (d > Math.max(size / 2 + SLACK, SMALLEST)) return;
+    const d = Math.hypot(_p.x - x, _p.y - y); if (d > Math.max(size / 2 + slack, SMALLEST)) return;
     more++; if (d < near) { near = d; best = { v: item.v, size, item, text }; }
   };
   if (quakePts && quakePts.visible) for (const q of quakes) { const age = sim - q.t; if (age >= 0 && age <= 7 * 864e5) look(q, quakeSize(q.mag), quakeText); }
   if (evPts && evPts.visible) for (const e of events) look(e, EVENT_SIZE, eventText);
   if (layerOn.launches !== false) for (const L of launches) look(L, PAD_SIZE, launchText);
-  on = best;
-  return best ? best.text(best.item) + (more > 1 ? ` · ${more - 1} more here` : '') : '';
+  if (best) best.more = more - 1;
+  return best;
+}
+// What the icon nearest the pointer says, or '' when none is in reach. Remembers it for the ring.
+export function markerText(x, y) {
+  on = markerAt(x, y, SLACK);
+  return on ? on.text(on.item) + (on.more ? ` · ${on.more} more here` : '') : '';
 }
 export const clearMarker = () => { on = null; };
 

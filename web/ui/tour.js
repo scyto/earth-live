@@ -4,14 +4,14 @@ import { $, reduce } from '../core/dom.js';
 import { llv } from '../core/geo.js';
 import { U, controls, renderer, root, spin, vcam } from '../core/stage.js';
 import { A, sim } from '../core/clock.js';
-import { quakes } from '../layers/quakes.js';
+import { strongest } from '../layers/quakes.js';
 import { aurora, events } from '../layers/aurora.js';
 import { lit } from '../layers/cities.js';
 import { stationPos, sunPlace } from './overhead.js';
 
-export let flight = null, tourOn = false, tourIdx = -1, tourUntil = 0, follow = null;
+export let flight = null, flights = 0, tourOn = false, tourIdx = -1, tourUntil = 0, follow = null;
 export function flyTo(getDir, dist = 2.4, dur = 3.2, onDone) {
-  const from = vcam.position.clone();
+  const from = vcam.position.clone(); flights++;   // counted, so that others can tell a new one started even if it is over within a frame
   flight = { getDir, from, dist, t0: performance.now(), dur: reduce ? 0.01 : dur, onDone };
   controls.enabled = false;
 }
@@ -30,7 +30,7 @@ export const worldOf = v => v.clone().applyMatrix4(spin.matrixWorld);
 export const toInertial = v => root.worldToLocal(v.clone());   // world direction -> the frame the virtual camera orbits in
 export function tourStops() {
   const s = [];
-  const recent = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0];
+  const recent = strongest();
   if (recent) s.push({ t: `Strongest earthquake today: magnitude ${recent.mag}`, sub: recent.place, dir: () => worldOf(recent.v) });
   s.push({ t: 'The International Space Station', sub: 'Following it along its orbit, 16 times a day', dir: () => stationPos(0) || new THREE.Vector3(1, 0, 0), follow: true, dist: 1.5 });
   if (stationPos(1)) s.push({ t: 'The Tiangong space station', sub: 'China\'s station, following it along its orbit', dir: () => stationPos(1) || new THREE.Vector3(1, 0, 0), follow: true, dist: 1.5 });
