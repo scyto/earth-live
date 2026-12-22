@@ -35,6 +35,11 @@ srv.listen(0, '127.0.0.1', async () => {
   });
   await step('pointer over an event icon with a satellite right in front of it: the icon is named and ringed', async () => {
     await click('[data-s="0"]');   // paused, so nothing moves under the pointer
+    await page.evaluate(async () => {   // face the first event: which side of the Earth is in view depends on the time of day the test runs
+      const [{ events }, { spin, vcam }] = await Promise.all([import('/layers/aurora.js'), import('/core/stage.js')]);
+      vcam.position.copy(spin.localToWorld(events[0].v.clone()).normalize().multiplyScalar(vcam.position.length()));
+    });
+    await page.waitForTimeout(2500);
     const spot = await page.evaluate(async () => {
       const [{ events }, { satPts }, { spin, camera }, { occluded }, THREE] = await Promise.all([import('/layers/aurora.js'), import('/layers/satellites.js'), import('/core/stage.js'), import('/ui/labels.js'), import('three')]);
       for (const e of events) {
@@ -50,6 +55,12 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.waitForFunction(() => /GDACS|km deep/.test(document.querySelector('#probe').textContent) && document.querySelector('#probeRing').style.display === 'block', null, { timeout: 30000 })
       .catch(async () => { throw new Error(`pointing at ${spot.name} says: ${await page.textContent('#probe')}`); });
     await click('[data-s="1"]');
+  });
+  await step('both space stations are drawn, with the ships at each on its card', async () => {
+    await page.waitForFunction(() => [0, 1].every(k => /^[\d,]+$/.test(document.querySelector(`#station${k} .kmh`).textContent)), null, { timeout: 60000 }).catch(() => { throw new Error('a station has no speed on its card'); });
+    const got = await page.evaluate(() => [0, 1].map(k => ({ alt: parseInt(document.querySelector(`#station${k} .alt`).textContent), here: document.querySelector(`#station${k} .here`).textContent })));
+    if (!got.every(s => s.alt > 300 && s.alt < 480)) throw new Error('altitudes ' + JSON.stringify(got));
+    if (!/Progress MS-34/.test(got[0].here) || !/Tianzhou-10/.test(got[1].here)) throw new Error('ships in the shipped orbit file are not at their stations: ' + JSON.stringify(got));
   });
   await step('drag and zoom', async () => { await page.mouse.down(); await page.mouse.move(760, 430, { steps: 6 }); await page.mouse.up(); await page.mouse.wheel(0, -600); await page.waitForTimeout(800); });
   await step('layer switches off and on', async () => { await click('#layB'); const n = await page.$$eval('#layers button[data-l]', b => b.length); if (!n) throw new Error('no layer switches'); for (let i = 1; i <= n; i++) { await click(`#layers button[data-l]:nth-of-type(${i})`); await page.waitForTimeout(80); await click(`#layers button[data-l]:nth-of-type(${i})`); } });

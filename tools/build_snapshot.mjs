@@ -11,6 +11,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FEEDS } from '../web/feeds.js';
+import { craftName, parseOrbits } from '../web/orbits.js';
 
 const UA = 'snapshot-build/1.0';   // names no person or project on purpose
 export const LIVE_FEEDS = ['quakes', 'aurora', 'kp', 'wind', 'gdacs'];
@@ -50,7 +51,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (live) await writeFile(file, JSON.stringify(live));
   if (fresh) console.log(`live.json written: ${live.quakes.length} earthquakes, ${live.events.length} events, at ${live.fetched}`);
   else console.log('live.json data left as it was (from ' + old.fetched + '): not every feed answered');
-  if (tle) { await writeFile(path.join(web, 'data', 'active.txt'), tle); console.log('active.txt written'); }
+  if (tle) { await writeFile(path.join(web, 'data', 'active.txt'), tle);
+    const all = parseOrbits(tle); console.log(`active.txt written: ${all.length} objects; station craft: ${all.map(o => craftName(o.name) && `${o.name} (${o.id})`).filter(Boolean).join(', ') || 'none'}`); }
   else console.log('active.txt left as it was');
   process.exit(fresh && tle ? 0 : 1);
 }

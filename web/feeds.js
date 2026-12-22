@@ -2,6 +2,7 @@
 // came from (the local data server, the source itself, the browser's saved copy), and the tests run it under Node.
 // name: where the feed lives (url), how often to fetch it (every, seconds), and how its raw body is converted (conv).
 // A converter throws when the body is not the feed it should be.
+import { parseOrbits } from './orbits.js';
 const r3 = x => Math.round(x * 1000) / 1000;
 export const FEEDS = {
   quakes: { url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson', every: 60,
@@ -24,8 +25,9 @@ export const FEEDS = {
   gdacs: { url: 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', every: 900,
     conv: d => ({ events: d.features.filter(f => f.geometry.type === 'Point' && f.properties.eventtype !== 'EQ').map(f => { const p = f.properties, [lon, lat] = f.geometry.coordinates;
       return [p.eventtype, p.name || '', p.alertlevel || '', r3(lon), r3(lat), p.fromdate || '', p.todate || '']; }) }) },
+  // CSV, not the old three-line format, which has nothing catalogued since July 2026 (see orbits.js).
   // CelesTrak asks for no more than one fetch of a group every two hours; new orbits are used from the next reload
-  tle: { url: 'https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle', every: 4 * 3600, text: true,
-    conv: t => { const l = t.split(/\r?\n/); let n = 0; for (let i = 1; i < l.length - 1; i++) if (l[i].startsWith('1 ') && l[i + 1].startsWith('2 ')) n++;
+  tle: { url: 'https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=csv', every: 4 * 3600, text: true,
+    conv: t => { const n = parseOrbits(t).length;
       if (n < 1000) throw new Error(`only ${n} satellites in the reply`); return { tleText: t }; } },
 };

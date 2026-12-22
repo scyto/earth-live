@@ -3,6 +3,6 @@
 import globals from 'globals';
 export default [
   { ignores: ['web/lib/**'] },
-  { files: ['web/**/*.js'], ignores: ['web/sat-worker.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: { ...globals.browser } },
+  { files: ['web/**/*.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: { ...globals.browser } },
     rules: { 'no-undef': 'error', 'no-import-assign': 'error', 'no-const-assign': 'error' } },
 ];

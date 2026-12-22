@@ -23,8 +23,9 @@ FEEDS = {
     'kp':     ('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json', 600, True),
     'wind':   ('https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json', 120, True),
     'gdacs':  ('https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', 900, True),
+    # CSV, because the old three-line format has nothing catalogued since July 2026.
     # CelesTrak asks clients not to fetch the same group more than once every two hours
-    'tle':    ('https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle', 4 * 3600, False),
+    'tle':    ('https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=csv', 4 * 3600, False),
 }
 
 
@@ -64,8 +65,9 @@ def wind_speed(d):
 
 
 def check_tle(text):
-    lines = text.splitlines()
-    n = sum(1 for i in range(1, len(lines) - 1) if lines[i][:2] == '1 ' and lines[i + 1][:2] == '2 ')
+    lines = text.splitlines()   # CSV, or the older three-line format from an earlier run's copy
+    csv = bool(lines) and lines[0].replace('"', '').startswith('OBJECT_NAME,')
+    n = sum(1 for l in lines[1:] if l.count(',') >= 16) if csv else sum(1 for i in range(1, len(lines) - 1) if lines[i][:2] == '1 ' and lines[i + 1][:2] == '2 ')
     if n < 1000: raise ValueError('only %d satellites in the reply' % n)
     return n
 
