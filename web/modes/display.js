@@ -5,6 +5,7 @@ import { DISPLAY, HOLO_DIST, LIGHT, QS, camera, qnum, vcam } from '../core/stage
 import { layerOn, live } from '../core/state.js';
 import { setRate, setSim, sim, speed } from '../core/clock.js';
 import { earth } from '../layers/surface.js';
+import { closeUp } from '../layers/craft.js';
 import { addCity, lit } from '../layers/cities.js';
 import { LAYERS } from '../ui/layers.js';
 
@@ -31,8 +32,10 @@ if (link && DISPLAY) link.onmessage = e => {
   for (const [k, , , fn] of LAYERS) if (k in m.layers && layerOn[k] !== m.layers[k]) { layerOn[k] = m.layers[k]; if (k !== 'stars' || QS.has('stars')) fn(m.layers[k]); }
   for (const c of m.lit) if (!lit.some(x => x.n === c.n)) { lit.push(c); addCity(c, false); }
 };
+let least = 0;   // while the console is up close to a station, the display stays this far out, over the same place: it shows the whole globe
 export function sendLink() {
+  least += ((closeUp ? 1.9 : 0) - least) * .06;
   if (!link || DISPLAY || performance.now() - peerAt > 6000) return;   // nothing is sent unless a display window has said hello lately
   const layers = {}; for (const [k] of LAYERS) layers[k] = layerOn[k] !== false;
-  link.postMessage({ p: vcam.position.toArray(), sim, speed, layers, lit });
+  link.postMessage({ p: vcam.position.clone().setLength(Math.max(vcam.position.length(), least)).toArray(), sim, speed, layers, lit });
 }

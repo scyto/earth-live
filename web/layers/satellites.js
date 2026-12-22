@@ -8,7 +8,7 @@ import { layerOn } from '../core/state.js';
 
 export const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 },
   hush: { value: new THREE.Vector3() }, hushK: { value: new THREE.Vector2(1, 0.15) } };   // satellites fade around the icon being pointed at (ui/markers.js): its place on the screen and how much; the screen's shape and the radius
-export let satPts = null, satNames = [], satKinds = [], stationIdx = [-1, -1], stationInfo = [null, null], craft = [], ships = [], satBusy = false, satN = 0;
+export let satPts = null, satNames = [], satKinds = [], stationIdx = [-1, -1], stationInfo = [null, null], craft = [], ships = [], flying = new Map(), satBusy = false, satN = 0;
 // The stations' orbits, in the order of STATIONS in orbits.js: the ISS gold, Tiangong coral.
 export const stationRings = [LIGHT ? 0xc76a00 : 0xffd479, LIGHT ? 0xb8321a : 0xff8f70].map(color => {
   const r = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: LIGHT ? 0.7 : 0.45 }));
@@ -63,7 +63,7 @@ worker.onmessage = e => {
   } else if (m.t < satTB) rebase(m);   // nearer than the current target: the replay was slowed down, so aim at this one now
   else { satNext = m; takeNext(); }
   satHave = true; satU.f.value = Math.max(0, Math.min(satF(), 1.5));
-  stationInfo = m.stations; ships = m.ships;
+  stationInfo = m.stations; ships = m.ships; flying = new Map(m.flying.map(([i, ...v]) => [i, v]));
   stationInfo.forEach((s, i) => { if (s) { const p = stationRings[i].geometry.attributes.position; p.array.set(s.ring); p.needsUpdate = true; } });
   satBusy = false;
 };
