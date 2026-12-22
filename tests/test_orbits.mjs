@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { STATIONS, craftName, parseOrbits } from '../web/orbits.js';
+import { RING_FINE, RING_POINTS, RING_STEPS, STATIONS, craftName, parseOrbits, smoothRing } from '../web/orbits.js';
 const satellite = createRequire(import.meta.url)('../web/lib/satellite.min.js');
 
 const HEAD = 'OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT';
@@ -37,4 +37,18 @@ test('catalogue numbers above 99999 are read, and bad rows are left out', () => 
 test('ships are told from their debris and rocket stages', () => {
   assert.deepEqual(['PROGRESS-MS 34', 'SOYUZ-MS 29', 'TIANZHOU-10', 'SZ-22 MODULE', 'SHENZHOU-24 (SZ-24)', 'CREW DRAGON 13', 'CYGNUS NG-25', 'SOYUZ-MS 29 R/B', 'ISS OBJECT YM', 'STARLINK-1234', 'HTV-X2'].map(craftName),
     ['Progress MS-34', 'Soyuz MS-29', 'Tianzhou-10', '', 'Shenzhou-24', 'Crew Dragon 13', 'Cygnus NG-25', '', '', '', 'HTV-X2']);
+});
+
+test('a station\'s orbit line is a smooth curve through the station and stays within 100 m of the real orbit', () => {
+  const o = old.find(x => x.id === STATIONS[0].id), rec = satellite.twoline2satrec(o.l1, o.l2), ms = (rec.jdsatepoch - 2440587.5) * 864e5;
+  const at = j => { const p = satellite.propagate(rec, new Date(ms + (j - RING_STEPS / 2) * 58000)).position; return [p.x / 6371, p.y / 6371, p.z / 6371]; };
+  const ring = smoothRing(Array.from({ length: RING_STEPS + 3 }, (_, k) => at(k - 1))), pt = k => [...ring.slice(k * 3, k * 3 + 3)], gap = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  assert.equal(ring.length, RING_POINTS * 3);
+  assert.ok(gap(pt((RING_POINTS - 1) / 2), at(RING_STEPS / 2)) < 1e-6, 'the middle is the station');
+  let off = 0, bend = 0;
+  for (let k = 0; k < RING_POINTS; k++) {
+    off = Math.max(off, gap(pt(k), at(k / RING_FINE)));
+    if (k && k < RING_POINTS - 1) { const u = pt(k).map((v, i) => v - pt(k - 1)[i]), w = pt(k + 1).map((v, i) => v - pt(k)[i]); bend = Math.max(bend, Math.acos(Math.min(1, u.reduce((s, v, i) => s + v * w[i], 0) / Math.hypot(...u) / Math.hypot(...w))) * 180 / Math.PI); }
+  }
+  assert.ok(off * 6371 < 0.1, `off by ${(off * 6371).toFixed(3)} km`); assert.ok(bend < 0.5, `a corner of ${bend.toFixed(2)} degrees`);
 });

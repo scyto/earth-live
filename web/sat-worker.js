@@ -1,7 +1,7 @@
 // Propagates every satellite with SGP4 off the main thread.
 // Positions come back in Earth-fixed km, mapped to the scene's axes: (x, z, -y).
 import './lib/satellite.min.js';
-import { STATIONS, craftName, parseOrbits } from './orbits.js';
+import { RING_STEPS, STATIONS, craftName, parseOrbits, smoothRing } from './orbits.js';
 const satellite = globalThis.satellite;
 const BERTHED = 30;   // km: a ship this close to a station is at it. Its orbit is measured apart from the station's, so the two never agree exactly
 let recs = [], launch = new Map(), stations = [], craft = [];   // stations: index of each one's main module, or -1. craft: { i, name }
@@ -30,11 +30,13 @@ function station(i, ms, gmst) {
   const pv = i >= 0 && at(i, new Date(ms)); if (!pv) return null;
   const v = pv.velocity, g = satellite.eciToGeodetic(pv.position, gmst);
   const s = { lat: satellite.degreesLat(g.latitude), lon: satellite.degreesLong(g.longitude), alt: g.height, kmh: Math.hypot(v.x, v.y, v.z) * 3600 };
-  s.ring = new Float32Array(97 * 3);   // orbit ring in the inertial frame for the next ~93 minutes
-  for (let j = 0; j <= 96; j++) {
-    const q = at(i, new Date(ms + j * 58000)); if (!q) continue;
-    s.ring[j * 3] = q.position.x / 6371; s.ring[j * 3 + 1] = q.position.z / 6371; s.ring[j * 3 + 2] = -q.position.y / 6371;
+  // The orbit in the inertial frame, half a turn behind and half ahead: the orbit shifts a little with every turn, so its two ends do
+  // not meet, and that gap belongs on the far side of the Earth, not at the station.
+  const pts = []; for (let j = -1; j <= RING_STEPS + 1; j++) {
+    const q = at(i, new Date(ms + (j - RING_STEPS / 2) * 58000)); if (!q) return s;
+    pts.push([q.position.x / 6371, q.position.z / 6371, -q.position.y / 6371]);
   }
+  s.ring = smoothRing(pts);
   return s;
 }
 

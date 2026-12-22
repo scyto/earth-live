@@ -59,3 +59,15 @@ export function craftName(n) {
   if (/^(CREW DRAGON|CARGO DRAGON|DRAGON|CYGNUS|TIANZHOU|MENGZHOU|QINGZHOU|HTV-X\d*|STARLINER|DREAM CHASER|HAVEN)\b/.test(n)) return n.replace(/\s*\(.*$/, '').replace(/[A-Z]+/g, w => /^(CRS|NG|HTV|X)$/.test(w) ? w : w[0] + w.slice(1).toLowerCase());
   return '';
 }
+
+// A station's orbit line. SGP4 gives one point every 58 seconds, nearly 4 degrees of the orbit, and straight lines between those show
+// as corners to a camera beside the station. So 16 points are laid on a smooth curve (Catmull-Rom) between each two.
+export const RING_STEPS = 96, RING_FINE = 16, RING_POINTS = RING_STEPS * RING_FINE + 1;
+export function smoothRing(p) {   // p: [x, y, z] for steps -1 to RING_STEPS + 1; the first and last only shape the curve
+  const out = new Float32Array(RING_POINTS * 3);
+  for (let k = 0; k < RING_POINTS; k++) {
+    const i = Math.min(Math.floor(k / RING_FINE), RING_STEPS - 1), t = k / RING_FINE - i, [a, b, c, d] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
+    for (let n = 0; n < 3; n++) out[k * 3 + n] = b[n] + t / 2 * (c[n] - a[n] + t * (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n] + t * (3 * (b[n] - c[n]) + d[n] - a[n])));
+  }
+  return out;
+}
