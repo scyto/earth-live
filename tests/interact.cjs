@@ -79,11 +79,15 @@ srv.listen(0, '127.0.0.1', async () => {
   });
   await step('a station up close: its model, the scale it is drawn at, turning, and back to the globe', async () => {
     const craft = () => page.evaluate(() => window.earthDrawn().craft);
+    const said = page.evaluate(() => new Promise(ok => { const c = new BroadcastChannel('earth-live'); let far = 0; c.onmessage = e => { if (e.data.p) far = Math.hypot(...e.data.p); if (far && window.earthDrawn().craft.times > 2000 && far > 1.85) { c.close(); clearInterval(t); ok(far); } }; const t = setInterval(() => c.postMessage({ hi: 1 }), 500); setTimeout(() => { clearInterval(t); ok(-far); }, 90000); })).catch(() => -1);   // plays the part of a second screen
+    await click('[data-s="0"]'); await page.evaluate(async () => { const c = await import('/core/clock.js'); c.setSim(c.sim - 36e5); });   // paused right after a jump: there is no motion to tell the direction from
     for (const [k, name] of [[0, 'iss'], [1, 'tiangong']]) {
       await click(`#station${k} .close`);
       await page.waitForFunction(([i, n]) => { const c = window.earthDrawn().craft; return c.closeUp === i && c[n] && /times its real size/.test(document.querySelector('#visitS').textContent); }, [k, name], { timeout: 60000 }).catch(async () => { throw new Error(name + ' was not reached: ' + JSON.stringify(await craft())); });
       const c = await craft(); if (c.times < 1500 || c.times > 4000) throw new Error('drawn ' + c.times + ' times its size');
     }
+    const far = await said; if (far < 0) throw new Error('a second screen is sent to the close-up too, ' + -far + ' from the centre');
+    await click('[data-s="1"]');
     const facing = () => page.evaluate(async () => (await import('/core/stage.js')).vcam.position.toArray().map(x => +x.toFixed(4)).join());
     const a = await facing(); await page.mouse.move(640, 420); await page.mouse.down(); await page.mouse.move(500, 380, { steps: 3 }); await page.mouse.up(); await page.waitForTimeout(1500); if (await facing() === a) throw new Error('a drag did not turn the view');
     await page.keyboard.press('Escape');

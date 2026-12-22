@@ -3,10 +3,10 @@
 import * as THREE from 'three';
 import { HOLO, LIGHT, U, root, spin, vcam } from '../core/stage.js';
 import { layerOn } from '../core/state.js';
-import { craft, satPts, satTA, satTB, satU, ships, stationIdx } from './satellites.js';
+import { craft, flying, satPts, satU, ships, stationIdx } from './satellites.js';
 import { dragon, soyuz, tiangong } from './craft-shapes.js';
 
-const EARTH_TURN = 7.2921e-5, NEAR = 1.6, SPAN = [108.5, 55.2];   // radians a second; Earth radii from the camera at which models start to show; metres across
+const NEAR = 1.6, SPAN = [108.5, 55.2];   // Earth radii from the camera at which models start to show; metres across
 const mat = new THREE.ShaderMaterial({
   uniforms: { sun: U.sun, rs: { value: 1 } }, side: THREE.DoubleSide,
   vertexShader: `attribute vec3 color; varying vec3 vC, vP, vW; void main(){ vC = pow(color, vec3(2.2)); vP = position; vec4 w = modelMatrix*vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
@@ -53,14 +53,12 @@ export function pose(k, out) {
   if (!satPts || !(k >= 0)) return false;
   _a.fromBufferAttribute(satPts.geometry.attributes.position, k); _b.fromBufferAttribute(satPts.geometry.attributes.posB, k); if (_a.lengthSq() < .5 || _b.lengthSq() < .5) return false;
   out.p.lerpVectors(_a, _b, satU.f.value).setLength(_a.length() + (_b.length() - _a.length()) * satU.f.value);
-  const dt = (satTB - satTA) / 1000;
-  if (dt > 0) { _x.subVectors(_b, _a).divideScalar(dt); _x.x += EARTH_TURN * out.p.z; _x.z -= EARTH_TURN * out.p.x; out.v.copy(_x).applyQuaternion(spin.quaternion); }   // the positions are over the turning ground, so its turning is added
-  else if (out.v.lengthSq() === 0) return false;
+  const way = flying.get(k); if (!way) return false;
   if (HOLO) { const r = out.p.length(), h = r - 1; out.p.multiplyScalar((1 + h / (1 + h * satU.pull.value)) / r); }   // the hologram draws all satellites lower, see satellites.js
-  out.p.applyQuaternion(spin.quaternion); _y.copy(out.p).normalize(); _x.copy(out.v).addScaledVector(_y, -out.v.dot(_y)).normalize(); _z.crossVectors(_x, _y);
+  out.p.applyQuaternion(spin.quaternion); _y.copy(out.p).normalize(); _x.fromArray(way); _x.addScaledVector(_y, -_x.dot(_y)).normalize(); _z.crossVectors(_x, _y);
   out.q.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)); return true;
 }
-export const newPose = () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion() });
+export const newPose = () => ({ p: new THREE.Vector3(), q: new THREE.Quaternion() });
 const poses = [newPose(), newPose()], shipPose = newPose();
 export let closeUp = null;   // { k, mix }: the station being visited (ui/visit.js); its model then keeps one size, so that moving closer shows more
 export const setCloseUp = v => { closeUp = v; };

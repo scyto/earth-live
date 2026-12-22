@@ -79,5 +79,7 @@ onmessage = e => {
     });
     return best;
   });
-  postMessage({ t: m.t, pos, stations: stations.map(i => station(i, m.t, gmst)), ships }, [pos.buffer]);
+  // Which way the stations and ships fly, in the frame the orbits stand still in: [index, x, y, z], for their 3D models.
+  const flying = [...stations, ...craft.map(c => c.i)].map(i => { const pv = i >= 0 && at(i, t); return pv ? [i, pv.velocity.x, pv.velocity.z, -pv.velocity.y] : null; }).filter(Boolean);
+  postMessage({ t: m.t, pos, flying, stations: stations.map(i => station(i, m.t, gmst)), ships }, [pos.buffer]);
 };
