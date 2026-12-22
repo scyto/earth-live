@@ -1,11 +1,11 @@
 // Naming what is under a point: nearest city or ocean, for the Sun and the space station.
+import * as THREE from 'three';
 import { RE, gcDist } from '../core/math.js';
 import { CITIES } from '../data/places.js';
 import { U, root, spin } from '../core/stage.js';
 import { A } from '../core/clock.js';
 import { T } from '../layers/earth.js';
 import { satPts, satU, stationIdx } from '../layers/satellites.js';
-import { tmp } from './labels.js';
 
 export let waterCtx = null;
 T.spec.onUpdate = null;
@@ -27,12 +27,13 @@ export function placeName(lat, lon) {
   return bd < 900 ? 'Near ' + best.n : (isWater(lat, lon) ? ocean(lat, lon) : `${Math.abs(lat).toFixed(0)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(0)}°${lon >= 0 ? 'E' : 'W'}`);
 }
 export const sunPlace = () => placeName(A.subLat, A.subLon);
+const _at = new THREE.Vector3();   // its own: labels ask for positions while they are being placed
 // Where one object of the orbit file is drawn right now, in the world; null while its orbit is not known.
 export function satPos(k) {
   if (!satPts || !(k >= 0)) return null;
   const a = satPts.geometry.attributes.position.array, b = satPts.geometry.attributes.posB.array, i = k * 3, f = satU.f.value;
-  tmp.set(a[i] + (b[i] - a[i]) * f, a[i + 1] + (b[i + 1] - a[i + 1]) * f, a[i + 2] + (b[i + 2] - a[i + 2]) * f);
-  return tmp.lengthSq() < .5 ? null : tmp.clone().applyMatrix4(spin.matrixWorld);
+  _at.set(a[i] + (b[i] - a[i]) * f, a[i + 1] + (b[i + 1] - a[i + 1]) * f, a[i + 2] + (b[i + 2] - a[i + 2]) * f);
+  return _at.lengthSq() < .5 ? null : _at.clone().applyMatrix4(spin.matrixWorld);
 }
 // Whether a place in the world is in the Earth's shadow: behind the Earth as seen from the Sun, and no further out than its edge.
 export function shaded(p) { const d = p.dot(U.sun.value); return d < 0 && p.lengthSq() - d * d < root.scale.x * root.scale.x; }

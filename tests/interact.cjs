@@ -137,6 +137,8 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.evaluate(async () => { const c = await import('/core/clock.js'); c.setSim(c.sim + 18e5); }); await page.waitForTimeout(3000);   // half an hour later it is somewhere else
     const o = await page.evaluate(async () => { const S = await import('/layers/satellites.js'), { satPos } = await import('/ui/overhead.js'), { vcam } = await import('/core/stage.js'); return satPos(S.satNames.indexOf(window.earthDrawn().following)).angleTo(vcam.position); });
     if (!(o < .02)) throw new Error('the camera did not stay with the satellite: ' + o);
+    const label = await page.evaluate(() => { const t = [...document.querySelectorAll('.tag.ship')].find(t => t.textContent.startsWith(window.earthDrawn().following)), b = t && t.getBoundingClientRect(); return b && +t.style.opacity ? [b.x + b.width / 2 - innerWidth / 2, b.y + b.height / 2 - innerHeight / 2] : null; });
+    if (!label || Math.hypot(...label) > 60) throw new Error('the followed satellite is not named beside it: ' + label);
     const rose = await page.evaluate(async () => {   // the most stretched orbit in the file: the camera keeps its height above it over some hours
       const S = await import('/layers/satellites.js'), { satPos } = await import('/ui/overhead.js'), { vcam } = await import('/core/stage.js'), c = await import('/core/clock.js'), i = S.satNames.indexOf(window.earthDrawn().following), gap = () => vcam.position.length() - satPos(i).length();
       const a = gap(), r = satPos(i).length(); c.setSim(c.sim + 72e5); await new Promise(ok => setTimeout(ok, 3000)); return { a, b: gap(), r, r2: satPos(i).length() }; });
