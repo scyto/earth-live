@@ -11,7 +11,7 @@ import { strongest } from '../layers/quakes.js';
 import { craft, satN, satNames, satPts, stationIdx } from '../layers/satellites.js';
 import { addLabel, occluded } from './labels.js';
 import { markerAt } from './markers.js';
-import { satPos, stationPos } from './overhead.js';
+import { satPos, satText, stationPos } from './overhead.js';
 import { hitEarth, mouse, ray } from './probe.js';
 import { flight, flights, flyTo, setTour, toInertial, tourOn, worldOf } from './tour.js';
 import { visit, visiting } from './visit.js';
@@ -65,7 +65,7 @@ export function zoomInto(x, y, finger) {
     let best = -1, near = Infinity, close = 0;
     for (let i = 0; i < satN; i++) { const d = away(satPos(i), x, y); if (d < ALONE) close++; if (d < near) { near = d; best = i; } }
     if (close === 1 && near < 12) {
-      followSat(best, { pos: () => satPos(best), html: `<b>${esc(satNames[best])}</b><em>${Math.round((satPos(best).length() - 1) * RE).toLocaleString()} km up</em>` }); return;
+      followSat(best, { pos: () => satPos(best), html: () => { const p = satPos(best); return `<b>${esc(satNames[best])}</b><em>${p ? satText(p) : ''}</em>`; } }); return;
     }
   }
   mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2); ray.setFromCamera(mouse, eyeCam());
@@ -83,7 +83,7 @@ export function stepChase() {
   vcam.position.copy(p.setLength(Math.max(controls.minDistance, Math.min(controls.maxDistance, d)))); vcam.lookAt(0, 0, 0);
 }
 export const chased = () => chase === null ? null : satNames[chase.i];
-addLabel('ship', () => named && !visiting() && !(named.item && named.item === strongest()) ? named.pos() : null, () => named ? named.html : '');   // the strongest earthquake has its own label
+addLabel('ship', () => named && !visiting() && !(named.item && named.item === strongest()) ? named.pos() : null, () => !named ? '' : typeof named.html === 'function' ? named.html() : named.html);   // the strongest earthquake has its own label
 
 // Timed by when the finger or button moved (timeStamp), so a slow frame does not split a double tap. Taps are told apart here and not by the browser's dblclick, which phones do not send dependably where the page handles touches itself.
 const el = renderer.domElement; let down = null, last = null;

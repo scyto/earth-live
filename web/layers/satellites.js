@@ -8,6 +8,7 @@ import { layerOn } from '../core/state.js';
 
 export const satU = { f: { value: 0 }, sun: U.sun, px: { value: DPR }, squash: { value: HOLO ? 1 : 0 }, rs: { value: 1 }, sdim: { value: HOLO ? 0.45 : 1 }, pull: { value: 4 },
   hush: { value: new THREE.Vector3() }, hushK: { value: new THREE.Vector2(1, 0.15) } };   // satellites fade around the icon being pointed at (ui/markers.js): its place on the screen and how much; the screen's shape and the radius
+const SHADE = HOLO ? 0.25 : 0.42;   // how bright a satellite in the Earth's shadow is drawn, against 1 in sunlight. In truth it is all but invisible, which left what looked like a hole over the night side
 export let satPts = null, satNames = [], satKinds = [], stationIdx = [-1, -1], stationInfo = [null, null], craft = [], ships = [], flying = new Map(), satBusy = false, satN = 0;
 // The stations' orbits, in the order of STATIONS in orbits.js: the ISS gold, Tiangong coral.
 export const stationRings = [LIGHT ? 0xc76a00 : 0xffd479, LIGHT ? 0xb8321a : 0xff8f70].map(color => {
@@ -35,8 +36,9 @@ worker.onmessage = e => {
           if (squash > 0.5) { float r = length(p), h = r - 1.; p *= (1. + h/(1. + h*pull))/r; }   // high orbits pulled in to fit the display's depth
           vec4 w = modelMatrix*vec4(p,1.);
           float d = dot(w.xyz, sun); float perp = length(w.xyz - d*sun);
-          float lit = (d > 0. || perp > rs) ? 1. : 0.12;
+          bool day = d > 0. || perp > rs; float lit = day ? 1. : ${SHADE.toFixed(2)};
           vC = kind < .5 ? vec3(.95,.97,1.) : kind < 1.5 ? vec3(.55,.7,1.) : kind < 2.5 ? vec3(.8,.6,1.) : kind < 3.5 ? vec3(1.,.84,.45) : kind < 4.5 ? vec3(.5,1.,.85) : vec3(1.,.72,.55);
+          if (!day) vC = mix(vC, vec3(.42,.55,1.), .55);   // and bluer, so that it reads as shade
           vA = lit*(kind > 2.5 && kind < 3.5 ? 2.5 : kind > 4.5 ? 1.6 : 0.45)*sdim;   // dimmer in the hologram, where thousands of out-of-focus dots turn into haze
           gl_Position = projectionMatrix*viewMatrix*w;
           if (hush.z > 0. && (kind < 2.5 || (kind > 3.5 && kind < 4.5))) vA *= 1. - hush.z*(1. - smoothstep(hushK.y*0.6, hushK.y, length((gl_Position.xy/gl_Position.w - hush.xy)*vec2(hushK.x, 1.))));

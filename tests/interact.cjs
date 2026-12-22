@@ -66,6 +66,11 @@ srv.listen(0, '127.0.0.1', async () => {
     if (!got.every(s => s.alt > 300 && s.alt < 480)) throw new Error('altitudes ' + JSON.stringify(got));
     if (!/Progress MS-34/.test(got[0].here) || !/Tianzhou-10/.test(got[1].here)) throw new Error('ships in the shipped orbit file are not at their stations: ' + JSON.stringify(got));
   });
+  await step('a place behind the Earth is in its shadow, one in sunlight is not, and heights are right', async () => {
+    const got = await page.evaluate(async () => { const { U } = await import('/core/stage.js'), { satText, shaded } = await import('/ui/overhead.js'), s = U.sun.value.clone().normalize(), side = s.clone().set(-s.z, 0, s.x).normalize();
+      return [s.clone().multiplyScalar(-1.1), s.clone().multiplyScalar(1.1), side.multiplyScalar(1.1).addScaledVector(s, -.2)].map(p => satText(p) + (shaded(p) ? ', shaded' : '')); });
+    if (got.join('|') !== "637 km up, shaded|637 km up|752 km up") throw new Error(got.join('|'));
+  });
   await step('a rocket launch: mark, simulated climb, booster landing, and the card', async () => {
     const T = await page.evaluate(async () => {
       const { buildLaunches } = await import('/layers/launches.js'), T = Date.now() - 6 * 36e5;
@@ -132,6 +137,8 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.evaluate(async () => { const c = await import('/core/clock.js'); c.setSim(c.sim + 18e5); }); await page.waitForTimeout(3000);   // half an hour later it is somewhere else
     const o = await page.evaluate(async () => { const S = await import('/layers/satellites.js'), { satPos } = await import('/ui/overhead.js'), { vcam } = await import('/core/stage.js'); return satPos(S.satNames.indexOf(window.earthDrawn().following)).angleTo(vcam.position); });
     if (!(o < .02)) throw new Error('the camera did not stay with the satellite: ' + o);
+    const label = await page.evaluate(() => { const t = [...document.querySelectorAll('.tag.ship')].find(t => t.textContent.startsWith(window.earthDrawn().following)), b = t && t.getBoundingClientRect(); return b && +t.style.opacity ? [b.x + b.width / 2 - innerWidth / 2, b.y + b.height / 2 - innerHeight / 2] : null; });
+    if (!label || Math.hypot(...label) > 60) throw new Error('the followed satellite is not named beside it: ' + label);
     const rose = await page.evaluate(async () => {   // the most stretched orbit in the file: the camera keeps its height above it over some hours
       const S = await import('/layers/satellites.js'), { satPos } = await import('/ui/overhead.js'), { vcam } = await import('/core/stage.js'), c = await import('/core/clock.js'), i = S.satNames.indexOf(window.earthDrawn().following), gap = () => vcam.position.length() - satPos(i).length();
       const a = gap(), r = satPos(i).length(); c.setSim(c.sim + 72e5); await new Promise(ok => setTimeout(ok, 3000)); return { a, b: gap(), r, r2: satPos(i).length() }; });

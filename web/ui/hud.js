@@ -9,7 +9,7 @@ import { A, isLive, sim, speed } from '../core/clock.js';
 import { craft, ships, stationInfo } from '../layers/satellites.js';
 import { STATIONS } from '../orbits.js';
 import { quakes } from '../layers/quakes.js';
-import { placeName, stationPos, sunPlace } from './overhead.js';
+import { placeName, shaded, stationPos, sunPlace } from './overhead.js';
 import { launches } from '../layers/launches.js';
 import { launchWhen } from './markers.js';
 import { flyTo, setTour, tourOn, worldOf } from './tour.js';
@@ -51,7 +51,7 @@ export function hud() {
     set('alt', Math.round(s.alt) + ' km');
     const here = craft.filter((c, i) => ships[i] && ships[i].at === k && !ships[i].km).map(c => c.name), near = craft.map((c, i) => ships[i] && ships[i].at === k && ships[i].km ? `${c.name}, ${ships[i].km.toLocaleString()} km away` : '').filter(Boolean);
     set('here', here.join(', ') || 'None listed'); set('near', near.join('; ') || 'None');
-    const p = stationPos(k); if (p) { const d = p.dot(U.sun.value), perp = p.clone().sub(U.sun.value.clone().multiplyScalar(d)).length(); set('shadow', d < 0 && perp < 1 ? "In Earth's shadow" : 'In sunlight'); }
+    const p = stationPos(k); if (p) { set('shadow', shaded(p) ? "In Earth's shadow" : 'In sunlight'); }
   });
 }
 // Launches: the last two flown and the next few, from the shown time. A row flies to its pad.

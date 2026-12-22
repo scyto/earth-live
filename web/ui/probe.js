@@ -1,11 +1,12 @@
 // The readout that follows the pointer: latitude, longitude, local time and what is there.
 import * as THREE from 'three';
 import { $, esc } from '../core/dom.js';
-import { R2D, RE, wrap } from '../core/math.js';
+import { R2D, wrap } from '../core/math.js';
 import { U, camera, eyeCam, renderer } from '../core/stage.js';
 import { A } from '../core/clock.js';
 import { earth } from '../layers/surface.js';
 import { satNames, satPts } from '../layers/satellites.js';
+import { satPos, satText } from './overhead.js';
 import { flight } from './tour.js';
 import { skyText } from './skyhover.js';
 import { clearMarker, markerText } from './markers.js';
@@ -36,7 +37,7 @@ export function updateProbe(now) {
     ray.params.Points.threshold = 0.004 * camD;
     let h = null;   // the satellite closest to the pointer, not the one closest to the camera
     for (const s of ray.intersectObject(satPts)) if ((!he || s.distance < he.distance) && (!h || s.distanceToRay < h.distanceToRay)) h = s;
-    if (h) txt = `${esc(satNames[h.index])} · ${Math.round((h.point.length() - 1) * RE).toLocaleString()} km up`;
+    if (h) { const p = satPos(h.index); txt = esc(satNames[h.index]) + (p ? ' · ' + satText(p) : ''); }
   }
   // The ground under the pointer, also below a satellite's name: with some 17,000 of them, few spots on the globe are clear of one.
   if (!marked) {
