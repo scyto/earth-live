@@ -18,6 +18,7 @@ import { setFrames, updateFrames, shownFrames } from './layers/cloudframes.js';
 import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, MW_SIZE, mwU, milky, constel } from './layers/sky.js';
 import { satU, worker, requestSats, satPts, craft, ships } from './layers/satellites.js';
 import { STATIONS } from './orbits.js';
+import { along, buildLaunches, drawLaunches, launches } from './layers/launches.js';
 import { quakes, quakePts, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
 import { aurora, events, setAuroraKp, buildAurora, buildEvents } from './layers/aurora.js';
 import { lit, addCity } from './layers/cities.js';
@@ -63,6 +64,12 @@ for (let n = 0; n < 6; n++) {
   addLabel('ship', () => { const i = layerOn.iss === false ? -1 : free(); return i < 0 ? null : satPos(craft[i].i); },
     () => { const i = free(); if (i < 0) return ''; const s = ships[i]; return `<b>${esc(craft[i].name)}</b>${s.at >= 0 ? `<em>${s.km.toLocaleString()} km from ${STATIONS[s.at].name}</em>` : ''}`; });
 }
+// The latest rocket under way or just flown, and each of its boosters. Their paths are simulated, and the labels say so.
+const flown = () => layerOn.launches === false ? null : launches.filter(l => l.path && l.path.visible).sort((a, b) => b.t - a.t)[0], clockT = s => `T+${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+addLabel('launch', () => { const L = flown(); return L ? worldOf(along(L.track, (sim - L.t) / 1000, new THREE.Vector3())) : null; },
+  () => { const L = flown(), s = L ? (sim - L.t) / 1000 : 0; return L ? `<b>${esc(L.name)}</b><em>${s < 5400 ? clockT(s) : ago(s * 1000)} · simulated path</em>` : ''; });
+for (let n = 0; n < 3; n++) addLabel('boost', () => { const L = flown(), b = L && L.back[n], s = L ? (sim - L.t) / 1000 : 0; return b && s > 150 ? worldOf(along(b.track, s, new THREE.Vector3())) : null; },
+  () => { const L = flown(), b = L && L.back[n]; if (!b) return ''; const s = (sim - L.t) / 1000; return `<b>${esc(b.serial || 'Booster')}</b><em>${s < b.down ? 'coming back' : b.ok === true ? 'landed' : b.ok === false ? 'landing failed' : 'landing: no result yet'}${b.at ? ' · ' + esc(b.at) : ''}</em>`; });
 addLabel('q', () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? worldOf(st.v) : null; },
   () => { const st = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0]; return st ? `<b>M${st.mag.toFixed(1)}</b><em>${esc(st.place.replace(/^.* of /, ''))}</em>` : ''; }, true);
 
@@ -87,6 +94,7 @@ function applyLive(L) {
   if (changed('quakes')) buildQuakes(L.quakes);
   if (changed('aurora')) buildAurora(L.aurora);
   if (changed('events')) buildEvents(L.events);
+  if (changed('launches')) buildLaunches(L.launches);
   $('wind').textContent = `${L.wind.proton_speed} km/s`;
   const kp = L.kp[L.kp.length - 1]; $('kp').textContent = `${kp[1].toFixed(1)} ${kp[1] >= 5 ? '(storm)' : kp[1] >= 4 ? '(active)' : '(quiet)'}`;
   $('aurT').textContent = 'for ' + new Date(L.aurora.fc).toISOString().slice(11, 16) + ' UTC';
@@ -301,6 +309,7 @@ renderer.setAnimationLoop(() => {
   }
   placeScene();
   requestSats();
+  drawLaunches();
   updateDetail(now);
   // quake ages + seismic waves
   if (quakePts) {

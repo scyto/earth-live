@@ -27,7 +27,7 @@ export function lines(o) {   // one CSV row, by column name, as two element line
     check(`1 ${cat}U ${intl} ${ep} ${dot < 0 ? '-' : ' '}${Math.abs(dot).toFixed(8).slice(1)} ${expo(num('MEAN_MOTION_DDOT'))} ${expo(num('BSTAR'))} 0  999`),
     check(`2 ${cat} ${pad(num('INCLINATION').toFixed(4), 8)} ${pad(num('RA_OF_ASC_NODE').toFixed(4), 8)} ${num('ECCENTRICITY').toFixed(7).slice(2)} ${pad(num('ARG_OF_PERICENTER').toFixed(4), 8)} ${pad(num('MEAN_ANOMALY').toFixed(4), 8)} ${pad(num('MEAN_MOTION').toFixed(8), 11)}    0`)];
 }
-// The whole file as [{ name, id, l1, l2 }]; rows that make no sense are left out.
+// The whole file as [{ name, id, launch, l1, l2 }]; rows that make no sense are left out.
 export function parseOrbits(text) {
   const L = text.split(/\r?\n/), out = [];
   if (/^"?OBJECT_NAME"?,/.test(L[0])) {
@@ -35,16 +35,19 @@ export function parseOrbits(text) {
     for (let i = 1; i < L.length; i++) {
       if (!L[i]) continue;
       const c = cells(L[i]), o = {}; head.forEach((k, j) => { o[k] = c[j] ?? ''; });
-      try { const [l1, l2] = lines(o); out.push({ name: o.OBJECT_NAME.trim(), id: String(+o.NORAD_CAT_ID), l1, l2 }); } catch (e) {}
+      try { const [l1, l2] = lines(o); out.push({ name: o.OBJECT_NAME.trim(), id: String(+o.NORAD_CAT_ID), launch: launchOf(o.OBJECT_ID || ''), l1, l2 }); } catch (e) {}
     }
     return out;
   }
   for (let i = 0; i + 2 < L.length; i += 3) {
     const l1 = L[i + 1], l2 = L[i + 2]; if (!l1 || !l2 || !l1.startsWith('1 ') || !l2.startsWith('2 ')) continue;
-    out.push({ name: L[i].trim(), id: String(+l1.slice(2, 7)), l1, l2 });
+    out.push({ name: L[i].trim(), id: String(+l1.slice(2, 7)), launch: launchOf(l1.slice(9, 17)), l1, l2 });
   }
   return out;
 }
+
+// A designator as launch lists write it, whichever way the file does: 98067A and 1998-067A both give 1998-067.
+const launchOf = s => { const m = /^(?:(19|20)(\d\d)-|(\d\d))(\d{3})/.exec(s.trim()); if (!m) return ''; return m[3] ? `${+m[3] < 57 ? 20 : 19}${m[3]}-${m[4]}` : `${m[1]}${m[2]}-${m[4]}`; };
 
 export const STATIONS = [{ id: '25544', name: 'ISS' }, { id: '48274', name: 'Tiangong' }];
 // Ships that carry people or cargo to and from the stations, and free-flying crewed craft: a readable name, or '' for anything else.

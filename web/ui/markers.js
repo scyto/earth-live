@@ -1,4 +1,4 @@
-// The earthquake and event icons under the pointer. They sit on the ground beneath thousands of satellites, so the pointer
+// The earthquake, event and launch pad icons under the pointer. They sit on the ground beneath thousands of satellites, so the pointer
 // takes an icon before any satellite, a ring shows which icon is being read, and the satellites around it fade while it is.
 import * as THREE from 'three';
 import { $, ago, esc } from '../core/dom.js';
@@ -6,6 +6,8 @@ import { HOLO, camera, eyeCam, spin } from '../core/stage.js';
 import { sim } from '../core/clock.js';
 import { quakePts, quakes, quakeSize } from '../layers/quakes.js';
 import { EVN, EVENT_SIZE, evPts, events } from '../layers/aurora.js';
+import { PAD_SIZE, hasFlown, launches } from '../layers/launches.js';
+import { layerOn } from '../core/state.js';
 import { satU } from '../layers/satellites.js';
 import { occluded } from './labels.js';
 
@@ -22,6 +24,15 @@ function place(v) {
 const quakeText = q => `M${q.mag} · ${esc(q.place)} · ${ago(sim - q.t)} · ${q.depth} km deep`;
 const eventText = e => `${esc(e.name)} · ${esc(EVN[e.type] || e.type)} · GDACS ${esc(e.alert)}`;
 
+export const launchWhen = L => {   // when, as seen from the shown time
+  const d = L.t - sim, up = d <= 0 && hasFlown(L);
+  if (up) return `launched ${ago(-d)}${/Failure/.test(L.status) ? ', ' + L.status.toLowerCase() : /Success|Deployed/.test(L.status) ? ', success' : ''}`;
+  if (d <= 0) return `was due ${ago(-d)}`;
+  if (L.rough) return `around ${new Date(L.t).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}`;
+  const m = Math.round(d / 6e4); return m < 60 ? `in ${m} min` : m < 2880 ? `in ${Math.floor(m / 60)} h ${m % 60} min` : `in ${Math.round(m / 1440)} days`;
+};
+const launchText = L => `${esc(L.name)} · ${esc(L.goal)} · ${launchWhen(L)} · ${esc(L.site)}`;
+
 // What the icon nearest the pointer says, or '' when none is in reach. Remembers it for the ring.
 export function markerText(x, y) {
   let best = null, near = Infinity, more = 0;
@@ -32,6 +43,7 @@ export function markerText(x, y) {
   };
   if (quakePts && quakePts.visible) for (const q of quakes) { const age = sim - q.t; if (age >= 0 && age <= 7 * 864e5) look(q, quakeSize(q.mag), quakeText); }
   if (evPts && evPts.visible) for (const e of events) look(e, EVENT_SIZE, eventText);
+  if (layerOn.launches !== false) for (const L of launches) look(L, PAD_SIZE, launchText);
   on = best;
   return best ? best.text(best.item) + (more > 1 ? ` · ${more - 1} more here` : '') : '';
 }

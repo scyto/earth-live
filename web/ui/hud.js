@@ -10,6 +10,8 @@ import { craft, ships, stationInfo } from '../layers/satellites.js';
 import { STATIONS } from '../orbits.js';
 import { quakes } from '../layers/quakes.js';
 import { placeName, stationPos, sunPlace } from './overhead.js';
+import { launches } from '../layers/launches.js';
+import { launchWhen } from './markers.js';
 import { flyTo, setTour, tourOn, worldOf } from './tour.js';
 
 export const magCol = m => m >= 6 ? '#ff4a3a' : m >= 5 ? '#ff7a4d' : m >= 4 ? '#ffa05c' : '#ffc98a';
@@ -41,6 +43,7 @@ export function hud() {
     const st = day.slice().sort((a, b) => b.mag - a.mag)[0];
     $('qStrong').innerHTML = st ? `Strongest: magnitude ${st.mag.toFixed(1)}, ${esc(st.place)}${st.alert ? ` · USGS damage alert ${esc(st.alert)}` : ''}${st.tsunami ? ' · tsunami flag' : ''}` : '';
   }
+  launchCard();
   STATIONS.forEach((st, k) => {
     const s = stationInfo[k], card = $('station' + k), set = (c, t) => { const el = card.querySelector('.' + c); if (el.textContent !== t) el.textContent = t; }; if (!s) return;
     set('kmh', Math.round(s.kmh).toLocaleString());
@@ -51,4 +54,12 @@ export function hud() {
     const p = stationPos(k); if (p) { const d = p.dot(U.sun.value), perp = p.clone().sub(U.sun.value.clone().multiplyScalar(d)).length(); set('shadow', d < 0 && perp < 1 ? "In Earth's shadow" : 'In sunlight'); }
   });
 }
+// Launches: the last two flown and the next few, from the shown time. A row flies to its pad.
+let lastLaunches = '';
+function launchCard() {
+  const done = launches.filter(l => l.t <= sim).slice(-2), next = launches.filter(l => l.t > sim).slice(0, 5 - done.length);
+  const html = [...done, ...next].map(l => `<div class="q" data-i="${launches.indexOf(l)}"><span class="pl">${esc(l.name)}<br><small>${esc(l.goal)}</small></span><span class="ago">${launchWhen(l)}</span></div>`).join('') || '<div class="src">None known for these days</div>';
+  if (html !== lastLaunches) $('lList').innerHTML = lastLaunches = html;
+}
+$('lList').addEventListener('click', e => { const r = e.target.closest('.q'); if (!r) return; const l = launches[+r.dataset.i]; if (tourOn) setTour(false); flyTo(() => worldOf(l.v), 1.8); });
 $('qList').addEventListener('click', e => { const r = e.target.closest('.q'); if (!r) return; const q = quakes[+r.dataset.i]; if (tourOn) setTour(false); flyTo(() => worldOf(q.v), 2.0); });

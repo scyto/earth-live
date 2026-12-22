@@ -62,6 +62,20 @@ srv.listen(0, '127.0.0.1', async () => {
     if (!got.every(s => s.alt > 300 && s.alt < 480)) throw new Error('altitudes ' + JSON.stringify(got));
     if (!/Progress MS-34/.test(got[0].here) || !/Tianzhou-10/.test(got[1].here)) throw new Error('ships in the shipped orbit file are not at their stations: ' + JSON.stringify(got));
   });
+  await step('a rocket launch: mark, simulated climb, booster landing, and the card', async () => {
+    const T = await page.evaluate(async () => {
+      const { buildLaunches } = await import('/layers/launches.js'), T = Date.now() - 6 * 36e5;
+      const L = { id: 'a', name: 'Test Rocket', goal: 'Cargo to the ISS', by: 'Test', t: T, rough: 0, status: 'Success', pad: 'P', site: 'Cape', lat: 28.56, lon: -80.58, orbit: 'LEO', cospar: '',
+        stages: [{ serial: 'B1', tried: 1, ok: true, sea: 1, at: 'SHIP', lat: null, lon: null, km: 600 }] };
+      buildLaunches([L, { ...L, id: 'b', name: 'Later Rocket', t: Date.now() + 26 * 36e5, status: 'Go', stages: [] }]); document.querySelector('[data-s="0"]').click(); return T;
+    });
+    const at = (sec, want) => page.evaluate(async t => { const c = await import('/core/clock.js'); c.setSim(t); await new Promise(r => setTimeout(r, 1500));   // the globe turns to that time, then the camera faces the pad
+      const [{ vcam, spin }, { launches }] = await Promise.all([import('/core/stage.js'), import('/layers/launches.js')]); vcam.position.copy(spin.localToWorld(launches[0].v.clone()).normalize().multiplyScalar(2.6)); }, T + sec * 1000).then(() => page.waitForFunction(w => { const s = [...document.querySelectorAll('.tag.launch, .tag.boost')].map(e => e.textContent).join(' | '); return new RegExp(w).test(s); }, want, { timeout: 30000 }))
+      .catch(async () => { throw new Error(`${sec} s after liftoff the labels say ${await page.$$eval('.tag.launch, .tag.boost', t => t.map(e => e.textContent).join(' | '))}, not ${want}`); });
+    await at(300, 'Test RocketT\\+5:00 · simulated path.*B1coming back · SHIP'); await at(900, 'T\\+15:00.*B1landed · SHIP');
+    await click('[data-s="1"]');
+    await page.waitForFunction(() => /Test Rocket.*launched 6 h ago, success.*Later Rocket.*in 2\d h/s.test(document.querySelector('#lList').textContent), null, { timeout: 30000 }).catch(async () => { throw new Error('the card says: ' + await page.textContent('#lList')); });
+  });
   await step('drag and zoom', async () => { await page.mouse.down(); await page.mouse.move(760, 430, { steps: 6 }); await page.mouse.up(); await page.mouse.wheel(0, -600); await page.waitForTimeout(800); });
   await step('layer switches off and on', async () => { await click('#layB'); const n = await page.$$eval('#layers button[data-l]', b => b.length); if (!n) throw new Error('no layer switches'); for (let i = 1; i <= n; i++) { await click(`#layers button[data-l]:nth-of-type(${i})`); await page.waitForTimeout(80); await click(`#layers button[data-l]:nth-of-type(${i})`); } });
   await step('replay speeds, pause, back to live', async () => { for (const s of ['60', '900', '3600', '0', '1']) { await click(`[data-s="${s}"]`); await page.waitForTimeout(400); }

@@ -47,7 +47,7 @@ h1{margin:0 0 6px;font-weight:600;font-size:12px;letter-spacing:.24em;text-trans
 #clocks div{display:flex;gap:8px;align-items:center}
 .dot{width:7px;height:7px;border-radius:50%;flex:none}
 #tr{position:fixed;right:20px;top:16px;width:320px;display:grid;gap:10px;max-height:calc(100% - 190px);overflow:auto;scrollbar-width:none}
-.q{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:3px 0;cursor:pointer;border-radius:6px}
+#lList .q{grid-template-columns:1fr auto}#lList small{color:var(--dim)}.q{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:3px 0;cursor:pointer;border-radius:6px}
 .q:hover{background:rgba(255,255,255,.05)}
 .mag{font-weight:600;font-size:12px;border-radius:5px;padding:1px 6px;color:#170804;min-width:34px;text-align:center}
 .q .pl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -70,7 +70,7 @@ input[type=text]{width:150px;font-size:16px;border-radius:999px}
 .tag{position:absolute;left:0;top:0;white-space:nowrap;font-size:12px;transform:translate(-50%,-140%);text-shadow:0 1px 3px #000;transition:opacity .3s}
 .tag b{font-weight:600;letter-spacing:.02em}
 .tag em{font-style:normal;color:var(--dim);display:block;font-size:11px;text-align:center}
-.tag.sun b{color:var(--sun)}.tag.moon b{color:#d9dde6}.tag.iss b{color:#ffe08a}.tag.css b{color:#ffb09a}.tag.ship b{color:#ffcdb0;font-weight:500}.tag.q b{color:var(--quake)}.tag.city b{color:#b9ffda}.tag.ev b{color:#ffb38a}
+.tag.sun b{color:var(--sun)}.tag.moon b{color:#d9dde6}.tag.iss b{color:#ffe08a}.tag.launch b{color:#ffb878}.tag.boost b{color:#9fdcff}.tag.css b{color:#ffb09a}.tag.ship b{color:#ffcdb0;font-weight:500}.tag.q b{color:var(--quake)}.tag.city b{color:#b9ffda}.tag.ev b{color:#ffb38a}
 #probe{position:fixed;left:0;top:0;pointer-events:none;padding:6px 10px;border-radius:8px;font-size:12px;display:none;white-space:nowrap;will-change:transform;background:rgba(10,16,26,.86);backdrop-filter:none;-webkit-backdrop-filter:none}
 #probeRing{position:fixed;left:0;top:0;pointer-events:none;display:none;box-sizing:border-box;border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 6px rgba(0,0,0,.7);will-change:transform}
 #tour{position:fixed;right:20px;bottom:150px;width:320px;padding:12px 14px;display:none}
@@ -167,6 +167,11 @@ body.light #floor{display:block}
     <div class="src">Computed from CelesTrak orbital elements</div>
   </div>
   <div class="panel card">
+    <h2>Rocket launches</h2>
+    <div id="lList"></div>
+    <div class="src">Launch Library 2, The Space Devs. Flight paths on the globe are simulated.</div>
+  </div>
+  <div class="panel card">
     <h2>Space weather</h2>
     <div class="kv">
       <b>Solar wind</b><span id="wind" class="num">--</span>
@@ -204,7 +209,7 @@ body.light #floor{display:block}
     <datalist id="cityList"></datalist>
   </div>
   <div class="row" id="layers"></div>
-  <div id="foot">Imagery and clouds: NASA (VIIRS, NOAA-20, Blue Marble), NOAA GMGSI · Orbits: CelesTrak · Quakes and shaking maps: USGS · Aurora, solar wind: NOAA SWPC · Events: GDACS · Stars: Hipparcos via d3-celestial · Milky Way: NASA SVS, ESA Gaia · Seismic waves, aurora curtains and cloud motion are simulated from the real data · Not a warning service · <span id="snap"></span><span id="ver"></span></div>
+  <div id="foot">Imagery and clouds: NASA (VIIRS, NOAA-20, Blue Marble), NOAA GMGSI · Orbits: CelesTrak · Quakes and shaking maps: USGS · Aurora, solar wind: NOAA SWPC · Events: GDACS · Launches: The Space Devs · Stars: Hipparcos via d3-celestial · Milky Way: NASA SVS, ESA Gaia · Seismic waves, aurora curtains, cloud motion and launch paths are simulated from the real data · Not a warning service · <span id="snap"></span><span id="ver"></span></div>
 </section>
 
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/jsm/"}}</script>

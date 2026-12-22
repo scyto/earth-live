@@ -1,6 +1,7 @@
 // The Layers panel: one switch per layer.
 import { $ } from '../core/dom.js';
 import { U } from '../core/stage.js';
+import { showLaunches } from '../layers/launches.js';
 import { layerOn } from '../core/state.js';
 import { DET, clouds } from '../layers/surface.js';
 import { constel, milky, setMwWant } from '../layers/sky.js';
@@ -17,6 +18,7 @@ export const LAYERS = [
   ['iss', 'Space stations and ships', '#ffd479', v => stationRings.forEach(r => { r.visible = v; })],
   ['quakes', 'Earthquakes', '#ff6a4d', v => { quakePts && (quakePts.visible = v); shakeGroup.visible = v; }],
   ['aurora', 'Aurora', '#5dffa8', v => { aurora && (aurora.visible = v); curtains && (curtains.visible = v); }],
+  ['launches', 'Rocket launches', '#ffa04d', v => showLaunches(v)],
   ['events', 'Natural events', '#ffb38a', v => evPts && (evPts.visible = v)],
   ['stars', 'Star patterns', '#5d7fa8', v => constel && (constel.visible = v)],
   ['milky', 'Milky Way', '#b9a98f', v => { setMwWant(+v); if (milky) milky.visible = v; }],
