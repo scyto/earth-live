@@ -77,6 +77,22 @@ srv.listen(0, '127.0.0.1', async () => {
     await click('[data-s="1"]');
     await page.waitForFunction(() => /Test Rocket.*launched 6 h ago, success.*Later Rocket.*in 2\d h/s.test(document.querySelector('#lList').textContent), null, { timeout: 30000 }).catch(async () => { throw new Error('the card says: ' + await page.textContent('#lList')); });
   });
+  await step('close to the ground a drag moves the ground as far as the pointer, and the wheel takes small steps', async () => {
+    await click('[data-s="0"]');
+    const at = (x, y) => page.evaluate(async ([x, y]) => { const [{ hitEarth, mouse, ray }, { eyeCam, spin }] = await Promise.all([import('/ui/probe.js'), import('/core/stage.js')]);
+      mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2); ray.setFromCamera(mouse, eyeCam()); const h = hitEarth(); return h && spin.worldToLocal(h.point.clone()).normalize().toArray(); }, [x, y]);
+    const settle = () => page.evaluate(async () => { const { controls, vcam } = await import('/core/stage.js'); controls.autoRotate = false; for (let i = 0; i < 200; i++) controls.update(); vcam.updateMatrixWorld(); return vcam.position.length(); });   // the drag's glide, without waiting for 200 slow frames
+    for (const d of [1.25, 2.5]) {
+      await page.evaluate(async d => { const { vcam } = await import('/core/stage.js'); vcam.position.set(.2, .1, 1).setLength(d); }, d); await settle(); await page.waitForTimeout(1200);
+      const from = await at(700, 400); await page.mouse.move(700, 400); await page.mouse.down(); await page.mouse.move(600, 440, { steps: 4 }); await page.mouse.up(); await settle();
+      const aim = await at(600, 440), moved = await at(700, 400), gap = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+      if (gap(from, aim) > .2 * gap(from, moved)) throw new Error(`from ${d} the ground slipped away under the pointer: ${gap(from, aim).toFixed(4)} off after moving ${gap(from, moved).toFixed(4)}`);
+    }
+    await page.evaluate(async () => (await import('/core/stage.js')).vcam.position.setLength(1.25)); await settle(); await page.waitForTimeout(1200);
+    const h0 = await settle() - 1; await page.mouse.wheel(0, 100); await page.waitForTimeout(800); const h1 = await settle() - 1;
+    if (!(h1 > h0 * 1.01 && h1 < h0 * 1.12)) throw new Error(`one step of the wheel changed the height from ${h0.toFixed(3)} to ${h1.toFixed(3)}`);
+    await page.evaluate(async () => (await import('/core/stage.js')).vcam.position.setLength(3)); await click('[data-s="1"]');
+  });
   await step('a station up close: its model, the scale it is drawn at, turning, and back to the globe', async () => {
     const craft = () => page.evaluate(() => window.earthDrawn().craft);
     const said = page.evaluate(() => new Promise(ok => { const c = new BroadcastChannel('earth-live'); let far = 0; c.onmessage = e => { if (e.data.p) far = Math.hypot(...e.data.p); if (far && window.earthDrawn().craft.times > 2000 && far > 1.85) { c.close(); clearInterval(t); ok(far); } }; const t = setInterval(() => c.postMessage({ hi: 1 }), 500); setTimeout(() => { clearInterval(t); ok(-far); }, 90000); })).catch(() => -1);   // plays the part of a second screen

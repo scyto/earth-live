@@ -33,6 +33,13 @@ export const vcam = HOLO ? new THREE.PerspectiveCamera() : camera;
 export const HOLO_DIST = 4.6;                       // virtual-camera distance at which the globe is at its base size
 export const controls = new OrbitControls(vcam, renderer.domElement);
 Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, minDistance: 1.18, maxDistance: 14, enablePan: false, rotateSpeed: 0.45, zoomSpeed: 0.7 });
+// Dragging and zooming go by the height above the ground, not by the distance from the Earth's centre: a drag moves the ground about as far
+// as the pointer or finger moves, and a step of the wheel or a pinch takes the same share off the height, close up as well as far out.
+export function paceControls() {
+  const d = vcam.position.length(), h = Math.max(d - 1, 0);
+  controls.rotateSpeed = Math.min(0.45, h * Math.tan(camera.fov * Math.PI / 360) / Math.PI);
+  controls.zoomSpeed = Math.min(0.7, 1.1 * h / d);
+}
 
 export const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
