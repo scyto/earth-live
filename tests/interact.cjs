@@ -25,8 +25,9 @@ srv.listen(0, '127.0.0.1', async () => {
     await page.waitForFunction(() => window.earthDrawn().cloudFrames.a > 0, null, { timeout: 60000 }).catch(() => { throw new Error('no hourly picture on the globe'); });
     const f = await page.evaluate(() => window.earthDrawn().cloudFrames); if (f.loaded !== 1 || f.total !== 25) throw new Error(JSON.stringify(f));
   });
-  await step('pointer readout over the globe', async () => { await page.mouse.move(640, 400); let seen = false; for (let i = 0; i < 20 && !seen; i++) { await page.mouse.move(650 + i, 410); seen = await page.waitForFunction(() => /°/.test(document.querySelector('#probe').textContent), null, { timeout: 2000 }).then(() => true, () => false); }   // frames can be seconds apart without a graphics card
-    if (!/°/.test(await page.textContent('#probe'))) throw new Error('no latitude and longitude shown'); });
+  await step('pointer readout over the globe', async () => { let seen = false; for (let i = 0; i < 24 && !seen; i++) { await page.mouse.move(520 + i % 6 * 48, 280 + Math.floor(i / 6) * 60 + i % 2 * 25);   // spots all over the globe: where a satellite or an icon lies under the pointer, the readout names that instead
+    seen = await page.waitForFunction(() => /°/.test(document.querySelector('#probe').textContent), null, { timeout: 2000 }).then(() => true, () => false); }   // frames can be seconds apart without a graphics card
+    if (!seen) throw new Error('no latitude and longitude shown, the last readout was ' + JSON.stringify(await page.textContent('#probe'))); });
   await step('pointer readout over the sky: a star or a constellation', async () => {
     await page.waitForFunction(() => window.earthDrawn().skyNames, null, { timeout: 120000 }).catch(() => { throw new Error('the star names never arrived'); });
     let seen = '';   // beside the globe, clear of the panels; a satellite can be in the way, so several spots are tried

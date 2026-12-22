@@ -31,21 +31,22 @@ export function updateProbe(now) {
   mouse.set(px / innerWidth * 2 - 1, -(py / innerHeight) * 2 + 1); ray.setFromCamera(mouse, eyeCam());
   const camD = camera.position.length();
   const he = hitEarth();
-  let txt = markerText(px, py);   // an earthquake or event icon comes before the satellites passing over it
+  const marked = markerText(px, py); let txt = marked;   // an earthquake or event icon comes before the satellites passing over it
   if (!txt && satPts && satPts.visible) {
     ray.params.Points.threshold = 0.004 * camD;
     let h = null;   // the satellite closest to the pointer, not the one closest to the camera
     for (const s of ray.intersectObject(satPts)) if ((!he || s.distance < he.distance) && (!h || s.distanceToRay < h.distanceToRay)) h = s;
     if (h) txt = `${esc(satNames[h.index])} · ${Math.round((h.point.length() - 1) * RE).toLocaleString()} km up`;
   }
-  if (!txt) {
+  // The ground under the pointer, also below a satellite's name: with some 17,000 of them, few spots on the globe are clear of one.
+  if (!marked) {
     const h = he;
     if (h) {
       const p = earth.worldToLocal(h.point.clone()).normalize();
       const lat = Math.asin(p.y) * R2D, lon = Math.atan2(-p.z, p.x) * R2D, mu = h.point.clone().normalize().dot(U.sun.value);
       let sh = 12 + wrap(lon - A.subLon) / 15; sh = ((sh % 24) + 24) % 24;
       const ph = mu > 0.05 ? 'Day' : mu > -0.1 ? 'Twilight' : 'Night';
-      txt = `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'} · ${ph} · sun time ${String(Math.floor(sh)).padStart(2, '0')}:${String(Math.floor(sh % 1 * 60)).padStart(2, '0')}`;
+      txt += (txt && '<br>') + `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'} · ${ph} · sun time ${String(Math.floor(sh)).padStart(2, '0')}:${String(Math.floor(sh % 1 * 60)).padStart(2, '0')}`;
     }
   }
   if (!txt && !he) txt = esc(skyText(ray.ray.direction));   // off the globe: the star or constellation there
