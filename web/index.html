@@ -76,6 +76,7 @@ input[type=text]{width:150px;font-size:16px;border-radius:999px}
 #tour{position:fixed;right:20px;bottom:150px;width:320px;padding:12px 14px;display:none}
 #tour h2{margin:0 0 4px;font-size:12px;color:var(--ice);font-weight:500}
 #tour p{margin:0;font-size:16px}
+#visit{position:fixed;left:50%;top:20px;transform:translateX(-50%);width:min(420px,calc(100vw - 40px));padding:12px 14px;display:none;text-align:center}#visit h2{margin:0 0 4px;font-size:12px;color:var(--ice);font-weight:500}#visit p{margin:0;font-size:16px}#visit small{display:block;color:var(--dim);margin:2px 0 8px}.card .close{margin-top:8px}
 #tour small{color:var(--dim)}
 #more{display:none}
 /* one card at a time on each side, so the globe stays the subject; "All" brings every card back */
@@ -105,7 +106,7 @@ body:not(.tuning) #tune .th{margin:0}
 #tune .tf button{flex:1;min-height:30px;font-size:12px}
 #holoBtn{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:10;min-height:40px;padding:0 18px;font-size:14px;font-weight:500;background:rgba(127,211,255,.18);border-color:rgba(127,211,255,.6)}
 body.holo #lkgB[aria-pressed=true]{background:rgba(127,211,255,.16);border-color:rgba(127,211,255,.55)}
-body.display #tl,body.display #tr,body.display #bot,body.display #tour,body.display #probe,body.display #probeRing{display:none!important}
+body.display #tl,body.display #tr,body.display #bot,body.display #tour,body.display #visit,body.display #probe,body.display #probeRing{display:none!important}
 body.display canvas{cursor:none}
 body.kiosk #bot,body.kiosk #probe{transition:opacity .6s}
 body.kiosk-idle #bot,body.kiosk-idle #probe,body.kiosk-idle #probeRing{opacity:0;pointer-events:none}body.kiosk-idle,body.kiosk-idle canvas{cursor:none}
@@ -158,12 +159,14 @@ body.light #floor{display:block}
     <h2>International Space Station <span class="shadow"></span></h2>
     <div class="big num"><span class="kmh">--</span><small>km/h</small></div>
     <div class="kv" style="margin-top:6px"><b>Over</b><span class="num over">--</span><b>Altitude</b><span class="num alt">--</span><b>Ships there</b><span class="here">--</span><b>Same orbit</b><span class="near">--</span></div>
+    <button class="close" title="Fly along beside a 3D model of the station">See it up close</button>
     <div class="src">Computed from CelesTrak orbital elements</div>
   </div>
   <div class="panel card" id="station1">
     <h2>Tiangong space station <span class="shadow"></span></h2>
     <div class="big num"><span class="kmh">--</span><small>km/h</small></div>
     <div class="kv" style="margin-top:6px"><b>Over</b><span class="num over">--</span><b>Altitude</b><span class="num alt">--</span><b>Ships there</b><span class="here">--</span><b>Same orbit</b><span class="near">--</span></div>
+    <button class="close" title="Fly along beside a 3D model of the station">See it up close</button>
     <div class="src">Computed from CelesTrak orbital elements</div>
   </div>
   <div class="panel card">
@@ -190,6 +193,8 @@ body.light #floor{display:block}
 
 <div id="tour" class="panel"><h2>Now looking at</h2><p id="tourP"></p><small id="tourS"></small></div>
 
+<div id="visit" class="panel"><h2>Up close</h2><p id="visitP"></p><small id="visitS"></small><button id="visitB">Back to the globe</button></div>
+
 <section id="bot" class="panel">
   <div class="row">
     <span class="lbl">Time</span>
@@ -209,7 +214,7 @@ body.light #floor{display:block}
     <datalist id="cityList"></datalist>
   </div>
   <div class="row" id="layers"></div>
-  <div id="foot">Imagery and clouds: NASA (VIIRS, NOAA-20, Blue Marble), NOAA GMGSI · Orbits: CelesTrak · Quakes and shaking maps: USGS · Aurora, solar wind: NOAA SWPC · Events: GDACS · Launches: The Space Devs · Stars: Hipparcos via d3-celestial · Milky Way: NASA SVS, ESA Gaia · Seismic waves, aurora curtains, cloud motion and launch paths are simulated from the real data · Not a warning service · <span id="snap"></span><span id="ver"></span></div>
+  <div id="foot">Imagery and clouds: NASA (VIIRS, NOAA-20, Blue Marble), NOAA GMGSI · Orbits: CelesTrak · Quakes and shaking maps: USGS · Aurora, solar wind: NOAA SWPC · Events: GDACS · Launches: The Space Devs &middot; Station model: NASA · Stars: Hipparcos via d3-celestial · Milky Way: NASA SVS, ESA Gaia · Seismic waves, aurora curtains, cloud motion and launch paths are simulated from the real data · Not a warning service · <span id="snap"></span><span id="ver"></span></div>
 </section>
 
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/jsm/"}}</script>

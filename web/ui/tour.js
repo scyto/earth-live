@@ -32,8 +32,8 @@ export function tourStops() {
   const s = [];
   const recent = quakes.filter(q => q.t <= sim && sim - q.t < 864e5).sort((a, b) => b.mag - a.mag)[0];
   if (recent) s.push({ t: `Strongest earthquake today: magnitude ${recent.mag}`, sub: recent.place, dir: () => worldOf(recent.v) });
-  s.push({ t: 'The International Space Station', sub: 'Following it along its orbit, 16 times a day', dir: () => stationPos(0) || new THREE.Vector3(1, 0, 0), follow: true, dist: 1.9 });
-  if (stationPos(1)) s.push({ t: 'The Tiangong space station', sub: 'China\'s station, following it along its orbit', dir: () => stationPos(1) || new THREE.Vector3(1, 0, 0), follow: true, dist: 1.9 });
+  s.push({ t: 'The International Space Station', sub: 'Following it along its orbit, 16 times a day', dir: () => stationPos(0) || new THREE.Vector3(1, 0, 0), follow: true, dist: 1.5 });
+  if (stationPos(1)) s.push({ t: 'The Tiangong space station', sub: 'China\'s station, following it along its orbit', dir: () => stationPos(1) || new THREE.Vector3(1, 0, 0), follow: true, dist: 1.5 });
   s.push({ t: 'Where the Sun is overhead', sub: () => sunPlace(), dir: () => U.sun.value.clone() });
   if (aurora) { const north = (A.subLat < 0); s.push({ t: `Aurora over the ${north ? 'Arctic' : 'Antarctic'}`, sub: 'NOAA OVATION forecast for the next hour', dir: () => worldOf(llv(north ? 72 : -72, north ? -100 : 120)), dist: 2.6 }); }
   s.push({ t: 'Sunset line', sub: 'Following the terminator, where day turns to night', dir: () => { const n = new THREE.Vector3(0, 1, 0).cross(U.sun.value).normalize(); return n.lerp(new THREE.Vector3(0, .35, 0), .3); }, dist: 2.3 });

@@ -18,6 +18,7 @@ import { setFrames, updateFrames, shownFrames } from './layers/cloudframes.js';
 import { sunSprite, moonLight, moon, starU, buildStars, MW_GAIN, MW_SIZE, mwU, milky, constel } from './layers/sky.js';
 import { satU, worker, requestSats, satPts, craft, ships } from './layers/satellites.js';
 import { STATIONS } from './orbits.js';
+import { closeUp, craftShown, drawCraft, stations as stationModels } from './layers/craft.js';
 import { along, buildLaunches, drawLaunches, launches } from './layers/launches.js';
 import { quakes, quakePts, waves, _qv, wantShake, buildQuakes } from './layers/quakes.js';
 import { aurora, events, setAuroraKp, buildAurora, buildEvents } from './layers/aurora.js';
@@ -28,6 +29,7 @@ import './ui/layers.js';
 import { tickers } from './ui/cards.js';
 import { satPos, stationPos } from './ui/overhead.js';
 import { flight, tourOn, tourUntil, follow, stepFlight, worldOf, toInertial, nextStop, lastTouch } from './ui/tour.js';
+import { stepVisit, visiting } from './ui/visit.js';
 import { updateProbe } from './ui/probe.js';
 import { drawMarker } from './ui/markers.js';
 import { skyNames } from './ui/skyhover.js';
@@ -56,8 +58,8 @@ function placeScene() {
 }
 const sunL = addLabel('sun', () => sunSprite.getWorldPosition(new THREE.Vector3()), () => `<b>Sun</b><em>${(A.sAU * 149.598).toFixed(1)} million km</em>`);
 const moonTag = addLabel('moon', () => moon.getWorldPosition(new THREE.Vector3()), () => `<b>Moon</b><em>${Math.round(A.illum * 100)}% lit · ${Math.round(A.mDist / 1000)},000 km</em>`);
-addLabel('iss', () => layerOn.iss === false ? null : stationPos(0), () => '<b>ISS</b>');
-addLabel('css', () => layerOn.iss === false ? null : stationPos(1), () => '<b>Tiangong</b>');
+addLabel('iss', () => layerOn.iss === false || closeUp ? null : stationPos(0), () => '<b>ISS</b>' + (stationModels[0].visible ? '<em>not to scale</em>' : ''));
+addLabel('css', () => layerOn.iss === false || closeUp ? null : stationPos(1), () => '<b>Tiangong</b>' + (stationModels[1].visible ? '<em>not to scale</em>' : ''));
 // Ships flying free: on their way to or from a station, or on an orbit of their own. One that is at a station is on the station's card instead.
 for (let n = 0; n < 6; n++) {
   const free = () => { let k = -1; for (let i = 0; i < craft.length; i++) if (ships[i] && !(ships[i].at >= 0 && !ships[i].km) && ++k === n) return i; return -1; };
@@ -132,7 +134,7 @@ function stampLive() {
 const feedState = {}; window.earthFeeds = feedState;
 // For the console and the tests: whether the layers that arrive after the page opens exist yet (null if not) and are being drawn.
 // cloudsMapped: how far the wind has carried the clouds is read from a small map made once, not traced for every pixel.
-window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsMapped: cloudMapped.value === 1, cloudFrames: { ...shownFrames }, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0, skyNames });
+window.earthDrawn = () => ({ satellites: satPts && satPts.visible, starPatterns: constel && constel.visible, cloudsMapped: cloudMapped.value === 1, cloudFrames: { ...shownFrames }, cloudHours: Math.max(-WMAX, Math.min(WMAX, U.wT.value)), milkyWay: milky ? MW_SIZE : 0, skyNames, craft: craftShown() });
 const srv = { on: false, down: false, due: 0, feeds: {} };   // the local data server, when this page is served by one
 const feedStore = { c: null,
   async open() { try { this.c = this.c || await caches.open('earth-live-feeds-v1'); } catch (e) { this.c = null; } return this.c; },
@@ -341,7 +343,8 @@ renderer.setAnimationLoop(() => {
   stepFlight(now);
   // one calm turn every ~6 minutes when idle, at any refresh rate; not while zoomed in on a place, where it would carry the place out of view
   controls.autoRotate = !reduce && !tourOn && now - lastTouch > 20000 && vcam.position.length() > 2.6; controls.autoRotateSpeed = 0.17;
-  if (!flight && !(tourOn && follow) && !linked) controls.update(dt);
+  if (!flight && !(tourOn && follow) && !linked && !visiting()) controls.update(dt);
+  stepVisit(now, dt); drawCraft();
   sendLink();
   frame++; if (now - hudAt >= 150) { hudAt = now; hud(); }   // panels a few times a second, whatever the screen's refresh rate
   drawLabels(); for (const t of tickers) t();

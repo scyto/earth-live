@@ -77,6 +77,18 @@ srv.listen(0, '127.0.0.1', async () => {
     await click('[data-s="1"]');
     await page.waitForFunction(() => /Test Rocket.*launched 6 h ago, success.*Later Rocket.*in 2\d h/s.test(document.querySelector('#lList').textContent), null, { timeout: 30000 }).catch(async () => { throw new Error('the card says: ' + await page.textContent('#lList')); });
   });
+  await step('a station up close: its model, the scale it is drawn at, turning, and back to the globe', async () => {
+    const craft = () => page.evaluate(() => window.earthDrawn().craft);
+    for (const [k, name] of [[0, 'iss'], [1, 'tiangong']]) {
+      await click(`#station${k} .close`);
+      await page.waitForFunction(([i, n]) => { const c = window.earthDrawn().craft; return c.closeUp === i && c[n] && /times its real size/.test(document.querySelector('#visitS').textContent); }, [k, name], { timeout: 60000 }).catch(async () => { throw new Error(name + ' was not reached: ' + JSON.stringify(await craft())); });
+      const c = await craft(); if (c.times < 1500 || c.times > 4000) throw new Error('drawn ' + c.times + ' times its size');
+    }
+    const facing = () => page.evaluate(async () => (await import('/core/stage.js')).vcam.position.toArray().map(x => +x.toFixed(4)).join());
+    const a = await facing(); await page.mouse.move(640, 420); await page.mouse.down(); await page.mouse.move(500, 380, { steps: 3 }); await page.mouse.up(); await page.waitForTimeout(1500); if (await facing() === a) throw new Error('a drag did not turn the view');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(async () => window.earthDrawn().craft.closeUp === null && getComputedStyle(document.querySelector('#visit')).display === 'none' && (await import('/core/stage.js')).vcam.position.length() > 2 && (await import('/core/stage.js')).controls.enabled, null, { timeout: 60000 }).catch(() => { throw new Error('Escape did not lead back to the globe'); });
+  });
   await step('drag and zoom', async () => { await page.mouse.down(); await page.mouse.move(760, 430, { steps: 6 }); await page.mouse.up(); await page.mouse.wheel(0, -600); await page.waitForTimeout(800); });
   await step('layer switches off and on', async () => { await click('#layB'); const n = await page.$$eval('#layers button[data-l]', b => b.length); if (!n) throw new Error('no layer switches'); for (let i = 1; i <= n; i++) { await click(`#layers button[data-l]:nth-of-type(${i})`); await page.waitForTimeout(80); await click(`#layers button[data-l]:nth-of-type(${i})`); } });
   await step('replay speeds, pause, back to live', async () => { for (const s of ['60', '900', '3600', '0', '1']) { await click(`[data-s="${s}"]`); await page.waitForTimeout(400); }
