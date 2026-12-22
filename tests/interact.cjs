@@ -84,7 +84,8 @@ srv.listen(0, '127.0.0.1', async () => {
     for (const [k, name] of [[0, 'iss'], [1, 'tiangong']]) {
       await click(`#station${k} .close`);
       await page.waitForFunction(([i, n]) => { const c = window.earthDrawn().craft; return c.closeUp === i && c[n] && /times its real size/.test(document.querySelector('#visitS').textContent); }, [k, name], { timeout: 60000 }).catch(async () => { throw new Error(name + ' was not reached: ' + JSON.stringify(await craft())); });
-      const c = await craft(); if (c.times < 1500 || c.times > 4000) throw new Error('drawn ' + c.times + ' times its size');
+      const c = await craft(), ship = k ? /^Tianzhou-/ : /^Progress MS-/; if (!c.ships.some(n => ship.test(n))) throw new Error('no cargo ship at the station: ' + c.ships);   // both are in the shipped orbit file
+      if (c.times < 1500 || c.times > 4000) throw new Error('drawn ' + c.times + ' times its size');
     }
     const far = await said; if (far < 0) throw new Error('a second screen is sent to the close-up too, ' + -far + ' from the centre');
     await click('[data-s="1"]');

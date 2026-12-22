@@ -1,10 +1,10 @@
-// The space stations, and the Dragon and Soyuz ships, as 3D models on their real orbits. At true size a station is a few millionths
+// The space stations and the ships that visit them, as 3D models on their real orbits. At true size a station is a few millionths
 // of the globe across, so they are drawn enlarged, and only when the camera is near; from further out the coloured dot stands for them.
 import * as THREE from 'three';
 import { HOLO, LIGHT, U, root, spin, vcam } from '../core/stage.js';
 import { layerOn } from '../core/state.js';
 import { craft, flying, satPts, satU, ships, stationIdx } from './satellites.js';
-import { dragon, soyuz, tiangong } from './craft-shapes.js';
+import { cygnus, dragon, progress, shenzhou, soyuz, tiangong, tianzhou } from './craft-shapes.js';
 
 const NEAR = 1.6, SPAN = [108.5, 55.2];   // Earth radii from the camera at which models start to show; metres across
 const mat = new THREE.ShaderMaterial({
@@ -25,7 +25,8 @@ const mat = new THREE.ShaderMaterial({
 const mesh = g => { const m = new THREE.Mesh(g, mat); m.frustumCulled = false; return m; };
 const model = () => { const g = new THREE.Group(); g.visible = false; root.add(g); return g; };
 export const stations = [model(), model()];   // in the order of STATIONS in orbits.js
-let shapes = null, iss = null, issAt = 0;      // shapes: made when first needed
+const shapes = {};      // each kind of ship's geometry, made when first needed
+let iss = null, issAt = 0;
 
 // models/iss.bin, made by tools/build_iss_model.mjs, which describes the format.
 function wantISS() {
@@ -40,11 +41,18 @@ function wantISS() {
   }).catch(e => { issAt = performance.now() + 60000; console.warn('[earth-live] the space station model did not load, trying again in a minute: ' + e.message); });
 }
 
-// The ships whose shape is built so far, and the ports each kind normally uses, in the station model's metres: [x, y, z], and the turn
-// that points the docking end at the port. The orbits say that a ship is at the station, not at which port.
-const KINDS = [[/dragon/i, 'dragon'], [/soyuz/i, 'soyuz']], H = Math.PI / 2;
-const PORTS = { dragon: [[[17.6, 2, .1], [0, Math.PI, 0]], [[12.7, 7.4, .1], [0, 0, -H]]], soyuz: [[[-25.9, -16.4, 0], [0, 0, H]], [[-11.8, -5, 0], [0, 0, H]], [[-25.8, 8.4, 0], [0, 0, -H]]] };
-const kindOf = name => { const k = KINDS.find(([re]) => re.test(name)); return k ? k[1] : null; };
+// The ships, and the ports each kind normally uses at the ISS and at Tiangong, in the station model's metres: [x, y, z], and the turn
+// that points the docking end at the port. The orbits say that a ship is at a station, not at which port.
+const H = Math.PI / 2, AHEAD = [0, Math.PI, 0], BELOW = [0, 0, H], ABOVE = [0, 0, -H], BEHIND = [0, 0, 0];
+const SHIPS = {
+  dragon: { shape: dragon, ports: [[[[17.6, 2, .1], AHEAD], [[12.7, 7.4, .1], ABOVE]], []] },
+  soyuz: { shape: soyuz, ports: [[[[-25.9, -16.4, 0], BELOW], [[-11.8, -5, 0], BELOW]], []] },
+  progress: { shape: progress, ports: [[[[-39, 2.1, 0], BEHIND], [[-25.8, 8.4, 0], ABOVE]], []] },
+  cygnus: { shape: cygnus, ports: [[[[-5.2, -.45, 0], BELOW]], []] },
+  shenzhou: { shape: shenzhou, ports: [[], [[[1.75, 0, 0], AHEAD], [[0, -1.75, 0], BELOW]]] },
+  tianzhou: { shape: tianzhou, ports: [[], [[[-14.9, 0, 0], BEHIND]]] },
+};
+const kindOf = name => Object.keys(SHIPS).find(k => name.toLowerCase().includes(k));
 const shipModels = new Map();   // index in craft -> { g, kind }
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m = new THREE.Matrix4();
@@ -78,14 +86,14 @@ export function drawCraft() {
     g.position.copy(poses[k].p); g.quaternion.copy(poses[k].q); g.scale.setScalar(w / SPAN[k]); g.visible = g.children.length > 0;
   });
   if (!any && !shipModels.size && !on) return;
-  const used = { dragon: 0, soyuz: 0 };
+  const used = {};   // ports taken, by kind and station
   craft.forEach((c, i) => {
     const kind = kindOf(c.name), s = ships[i]; if (!kind || !s) return;
-    let m = shipModels.get(i); const free = !(s.at === 0 && !s.km), port = free ? null : PORTS[kind][used[kind]++];
-    let w = 0; if (on && free && s.at !== 1 && pose(c.i, shipPose)) w = width(vcam.position.distanceTo(shipPose.p)) * .5;
-    const show = on && (free ? w >= .002 : !!port && stations[0].visible); if (m) m.visible = show; if (!show) return;
-    if (!m) { shapes = shapes || { dragon: dragon(), soyuz: soyuz() }; m = mesh(shapes[kind]); shipModels.set(i, m); }
-    const home = free ? root : stations[0]; if (m.parent !== home) home.add(m);
+    let m = shipModels.get(i); const free = s.at < 0 || s.km > 0, port = free ? null : SHIPS[kind].ports[s.at][used[kind + s.at] = (used[kind + s.at] ?? -1) + 1];
+    let w = 0; if (on && free && pose(c.i, shipPose)) w = width(vcam.position.distanceTo(shipPose.p)) * .5;
+    const show = on && (free ? w >= .002 : !!port && stations[s.at].visible); if (m) m.visible = show; if (!show) return;
+    if (!m) { m = mesh(shapes[kind] ??= SHIPS[kind].shape()); shipModels.set(i, m); }
+    const home = free ? root : stations[s.at]; if (m.parent !== home) home.add(m);
     if (free) { m.position.copy(shipPose.p); m.quaternion.copy(shipPose.q); m.scale.setScalar(w / 10); }
     else { m.position.set(...port[0]); m.rotation.set(...port[1]); m.scale.setScalar(1); }
   });

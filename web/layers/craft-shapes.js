@@ -1,4 +1,4 @@
-// Tiangong, Dragon and Soyuz as simple shapes, in metres, built from published dimensions. Axes as in models/iss.bin:
+// Tiangong and the ships that visit the stations as simple shapes, in metres, built from published dimensions. Axes as in models/iss.bin:
 // +x forward (for a ship: its docking end), +y away from the Earth, +z starboard. One mesh each, coloured by corner.
 import * as THREE from 'three';
 
@@ -16,6 +16,8 @@ function builder() {
     // A body of revolution along x from [x, radius] pairs; place turns it to another axis.
     body: (profile, color, place, sides = 28) => { const g = new THREE.LatheGeometry(profile.map(([x, r]) => new THREE.Vector2(Math.max(r, 1e-3), x)), sides); g.rotateZ(-Math.PI / 2); add(g, color, place); },
     box: (size, color, at, turn) => add(new THREE.BoxGeometry(...size), color, { at, turn }),
+    // A round, flat wing (Cygnus), facing up.
+    fan: (r, color, at) => { const g = new THREE.CylinderGeometry(r, r, .06, 20); add(g, color, { at }); },
     ball: (r, color, at) => add(new THREE.IcosahedronGeometry(r, 3), color, { at }),
     // A solar wing in the x-z plane from `from`, `long` metres along `axis` ('x' or 'z', signed), in `folds` panels with gaps.
     wing: (from, axis, sign, long, wide, folds, color) => {
@@ -70,5 +72,51 @@ export function soyuz() {
   b.body([[-7.45, .55], [-7.2, .35]], DARK);
   for (const s of [-1, 1]) { b.wing([-6, 0, s * 1.15], 'z', s, 4.15, 1.05, 4, CELLS); b.ball(.16, GOLD, [-5.2, s * 1.2, 0]); }
   b.box([.08, .7, .08], GREY, [-.9, 1.3, 0]); b.box([.5, .12, .5], WHITE, [-.9, 1.7, 0]);
+  return b.done();
+}
+
+// Progress MS: 7.4 m, 10.7 m between wing tips. A Soyuz whose middle is a tank section instead of the crew's capsule.
+export function progress() {
+  const b = builder();
+  b.body([[-.3, .62], [0, .55], [0, 0]], GREY);
+  b.body([[-3, .8], [-2.8, 1.02], [-2.3, 1.12], [-1.4, 1.13], [-.8, 1.02], [-.45, .78], [-.25, .6]], GREEN);
+  b.body([[-4.9, 1.1], [-3.4, 1.02], [-3, .8]], 0x77786f);
+  b.body([[-7.4, 0], [-7.4, 1.3], [-6.9, 1.36], [-6.4, 1.18], [-6.1, 1.1], [-4.9, 1.1]], GREEN); b.body([[-7.25, 1.38], [-6.95, 1.38]], WHITE);
+  for (const s of [-1, 1]) b.wing([-6.2, 0, s * 1.15], 'z', s, 4.2, 1.05, 4, CELLS);
+  b.box([.08, .7, .08], GREY, [-1, 1.3, 0]); b.box([.5, .12, .5], WHITE, [-1, 1.7, 0]);
+  return b.done();
+}
+
+// Shenzhou: 9.25 m long, 2.8 m across, 17 m between wing tips.
+export function shenzhou() {
+  const b = builder();
+  b.body([[-.45, .7], [0, .62], [0, 0]], GREY);
+  b.body([[-3.4, .8], [-3.15, 1.12], [-.95, 1.12], [-.45, .7]], WHITE);
+  b.body([[-5.95, 1.26], [-5.5, 1.24], [-4.5, 1.08], [-3.85, .85], [-3.4, .7]], 0xb9b7ae);
+  b.body([[-8.9, 0], [-8.9, 1.38], [-8.5, 1.4], [-7.9, 1.25], [-5.95, 1.25]], WHITE); b.body([[-9.25, .6], [-8.9, .35]], DARK);
+  for (const x of [-7.4, -6.5]) b.body([[x - .06, 1.27], [x + .06, 1.27]], GREY);
+  for (const s of [-1, 1]) b.wing([-7.2, 0, s * 1.3], 'z', s, 7.2, 1.75, 4, CELLS);
+  return b.done();
+}
+
+// Tianzhou: 10.6 m long, 3.35 m across, 14.9 m between wing tips: a wide cargo cabin in front of a narrower engine section.
+export function tianzhou() {
+  const b = builder();
+  b.body([[-.5, .8], [0, .65], [0, 0]], GREY);
+  b.body([[-7.4, 1.4], [-7.1, 1.675], [-1.5, 1.675], [-.5, .8]], WHITE);
+  b.body([[-10.3, 0], [-10.3, 1.4], [-7.4, 1.4]], 0xc9c9c2); b.body([[-10.6, .7], [-10.3, .4]], DARK);
+  for (const x of [-6.6, -4.3, -2]) b.body([[x - .07, 1.7], [x + .07, 1.7]], GREY);
+  for (const s of [-1, 1]) b.wing([-8.9, 0, s * 1.45], 'z', s, 6, 2.1, 3, CELLS);
+  return b.done();
+}
+
+// Cygnus XL: 8 m long, 3.07 m across, with two round wings on arms.
+export function cygnus() {
+  const b = builder();
+  b.body([[-.3, .75], [0, .7], [0, 0]], GREY);
+  b.body([[-6, 1.2], [-5.8, 1.535], [-.8, 1.535], [-.3, .75]], WHITE);
+  b.body([[-7.5, 0], [-7.5, 1.45], [-6, 1.45]], GOLD); b.body([[-8, .55], [-7.5, .25]], DARK);
+  for (const x of [-4.2, -2.4]) b.body([[x - .06, 1.555], [x + .06, 1.555]], GREY);
+  for (const s of [-1, 1]) { b.box([.14, .14, 1.5], GREY, [-6.8, 0, s * 2.1]); b.fan(1.85, CELLS, [-6.8, 0, s * 4.6]); }
   return b.done();
 }
