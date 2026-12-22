@@ -88,10 +88,10 @@ export const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), earthM
 spin.add(earth);
 
 export const cloudMat = new THREE.ShaderMaterial({
-  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud }, mapped: cloudMapped, cloudFrom, ...frameU }, transparent: true, depthWrite: false,
+  uniforms: { qp: quakeU.qp, qa: quakeU.qa, qr: quakeU.qr, sun: U.sun, cOn: U.cOn, wT: U.wT, wOn: U.wOn, hasWind: U.hasWind, wind: U.wind, cloud: { value: T.cloud }, night: { value: T.night }, mapped: cloudMapped, cloudFrom, ...frameU }, transparent: true, depthWrite: false,
   vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
     void main(){ vUv = uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vP = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform sampler2D cloud; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;
+  fragmentShader: `uniform sampler2D cloud, night; uniform vec3 sun; uniform float cOn; varying vec2 vUv; varying vec3 vN, vP;
     ${CLOUD_GLSL}
     void main(){
       float thick = cloudAt(cloud, vUv), a = cloudK(thick);
@@ -100,7 +100,10 @@ export const cloudMat = new THREE.ShaderMaterial({
       vec3 sunCol = mix(vec3(1.0,0.5,0.28), vec3(1.0), smoothstep(-0.02, 0.16, mu));
       vec3 V = normalize(cameraPosition - vP);
       float edge = smoothstep(0.0, 0.3, dot(N, V));
-      gl_FragColor = vec4(sunCol*lit*(0.58 + 0.16*a + 0.20*thick) + vec3(0.006,0.010,0.020), a*cOn*mix(0.4, 0.97, edge));
+      // At night: a faint grey-blue, as under a full moon whatever the Moon does, so that cloud does not look like a hole in the city
+      // lights; and the glow of the cities beneath, spread out by the cloud (a blurred reading of the lights).
+      vec3 dark = vec3(0.045,0.053,0.071)*(0.35 + 0.65*thick) + pow(texture2D(night, vUv, 4.).rgb, vec3(1.35))*vec3(1.0,0.8,0.52)*0.8;
+      gl_FragColor = vec4(sunCol*lit*(0.58 + 0.16*a + 0.20*thick) + mix(dark, vec3(0.006,0.010,0.020), lit), a*cOn*mix(0.4, 0.97, edge));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
