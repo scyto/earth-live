@@ -27,17 +27,19 @@ export async function buildSnapshot(old, get, now = new Date()) {
   }));
   const stamp = now.toISOString().replace(/\.\d+Z$/, 'Z'), fresh = LIVE_FEEDS.every(n => parts[n]);
   let live = null;
-  if (fresh || parts.tle) {
+  if (fresh || parts.tle || parts.launches) {
     live = { ...old };
     if (!live.tleFetched) live.tleFetched = old.fetched;       // until now the orbit file was always made together with the rest
     if (fresh) { for (const n of LIVE_FEEDS) Object.assign(live, parts[n]); live.fetched = stamp; }
+    if (parts.launches) live.launches = parts.launches.launches;   // on its own, like the orbits: every row carries its own time and state
     if (parts.tle) live.tleFetched = stamp;                    // the orbit file has its own time: the page compares saved orbits against it
   }
   return { live, fresh, tle: parts.tle ? parts.tle.tleText : null, report };
 }
 
 async function fetchRaw(n, feed) {
-  const r = await fetch(feed.url, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(30000) });
+  const r = await fetch(feed.url, { headers: { 'User-Agent': UA, Accept: '*/*', Origin: 'https://example.org' }, signal: AbortSignal.timeout(30000) });
+  console.log(n.padEnd(9), 'may be read by browsers from any site:', r.headers.get('access-control-allow-origin') === '*' ? 'yes' : 'NOT SAID (' + r.headers.get('access-control-allow-origin') + ')');   // the page also asks each source itself
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return feed.text ? r.text() : r.json();
 }
@@ -48,6 +50,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const old = JSON.parse(await readFile(file, 'utf8'));
   const { live, fresh, tle, report } = await buildSnapshot(old, fetchRaw);
   for (const [n, r] of Object.entries(report)) console.log(n.padEnd(7), r);
+  if (live && live.launches) console.log('launches:', live.launches.map(l => `${new Date(l.t).toISOString().slice(0, 16)} ${l.name} | ${l.goal} [${l.status}] ${l.orbit} ${l.cospar} ${l.stages.map(s => `${s.serial}>${s.at}(${s.lat},${s.lon},${s.km}km)`).join('+')}`).join('\n  '));
   if (live) await writeFile(file, JSON.stringify(live));
   if (fresh) console.log(`live.json written: ${live.quakes.length} earthquakes, ${live.events.length} events, at ${live.fetched}`);
   else console.log('live.json data left as it was (from ' + old.fetched + '): not every feed answered');

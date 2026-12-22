@@ -16,13 +16,21 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 HERE = os.path.dirname(os.path.abspath(__file__))
 UA = 'local-data-server/1.0'   # generic on purpose: names no person or project
 
-# name: (url, seconds between fetches, is JSON)
+def launches_url():
+    """Launch Library 2, the last two days and the coming week, as in web/feeds.js. 15 requests an hour are allowed without a key."""
+    now = time.time() // 3600 * 3600
+    d = lambda days: time.strftime('%Y-%m-%dT%H:00:00Z', time.gmtime(now + days * 86400))
+    return 'https://ll.thespacedevs.com/2.3.0/launches/?net__gte=%s&net__lte=%s&ordering=net&mode=detailed&limit=40' % (d(-2), d(7))
+
+
+# name: (url, or a function giving it, seconds between fetches, is JSON)
 FEEDS = {
     'quakes': ('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson', 60, True),
     'aurora': ('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', 300, True),
     'kp':     ('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json', 600, True),
     'wind':   ('https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json', 120, True),
     'gdacs':  ('https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', 900, True),
+    'launches': (launches_url, 3600, True),
     # CSV, because the old three-line format has nothing catalogued since July 2026.
     # CelesTrak asks clients not to fetch the same group more than once every two hours
     'tle':    ('https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=csv', 4 * 3600, False),
@@ -51,6 +59,7 @@ SHAPE = {
     'kp':     lambda d: isinstance(d, list) and len(d) > 0,
     'wind':   lambda d: wind_speed(d) is not None,
     'gdacs':  lambda d: isinstance(d['features'], list),
+    'launches': lambda d: isinstance(d['results'], list),
 }
 
 
@@ -101,7 +110,7 @@ class Store:
             self.status[n].update(ok=True, at=iso(at), error=None)
 
     def fetch(self, n):
-        url = FEEDS[n][0]
+        url = FEEDS[n][0]; url = url() if callable(url) else url
         t0 = time.time(); code = None; stage = 'connect'; body = b''
         try:
             req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': '*/*'})

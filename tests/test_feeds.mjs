@@ -46,6 +46,19 @@ test('orbits: the shipped file passes, a short or wrong reply is refused', () =>
   assert.throws(() => FEEDS.tle.conv('<html>rate limited</html>'));
 });
 
+test('launches: the pad, the moment, the result and each booster that tried to land', () => {
+  const l = { id: 'a', name: 'Falcon 9 Block 5 | Starlink Group 1-1', net: '2026-12-21T10:00:00Z', net_precision: { abbrev: 'SEC' }, status: { abbrev: 'Success' }, launch_designator: '2026-300',
+    launch_service_provider: { name: 'SpaceX' }, mission: { name: 'Starlink Group 1-1', orbit: { abbrev: 'LEO' } }, pad: { name: 'SLC-40', latitude: '28.56194122', longitude: -80.577, location: { name: 'Cape Canaveral SFS, FL, USA' } },
+    rocket: { configuration: { name: 'Falcon 9' }, launcher_stage: [{ launcher: { serial_number: 'B1093' }, landing: { attempt: true, success: true, downrange_distance: 574, type: { abbrev: 'ASDS' }, landing_location: { abbrev: 'OCISLY', latitude: null, longitude: null } } }] } };
+  const { launches } = FEEDS.launches.conv({ results: [l, { ...l, pad: null }, { ...l, rocket: null, mission: null, net_precision: { abbrev: 'M' }, name: 'Kinetica 1 | Unknown' }] });
+  assert.equal(launches.length, 2); const [a, b] = launches;
+  assert.deepEqual([a.name, a.goal, a.site, a.lat, a.lon, a.orbit, a.cospar, a.rough, a.t], ['Falcon 9', 'Starlink Group 1-1', 'Cape Canaveral SFS', 28.562, -80.577, 'LEO', '2026-300', 0, Date.UTC(2026, 11, 21, 10)]);
+  assert.deepEqual(a.stages, [{ serial: 'B1093', tried: 1, ok: true, sea: 1, at: 'OCISLY', lat: null, lon: null, km: 574 }]);
+  assert.deepEqual([b.name, b.goal, b.rough, b.stages.length], ['Kinetica 1', 'Unknown', 1, 0]);
+  assert.throws(() => FEEDS.launches.conv({ detail: 'Request was throttled.' }));
+  assert.match(FEEDS.launches.url, /net__gte=\d{4}-\d\d-\d\dT\d\d:00:00Z&net__lte=/);
+});
+
 test('every feed says where it lives and how often to ask', () => {
   for (const [name, f] of Object.entries(FEEDS)) { assert.match(f.url, /^https:\/\//, name); assert.ok(f.every >= 60, name); assert.equal(typeof f.conv, 'function', name); }
 });

@@ -7,6 +7,7 @@ https://scyto.github.io/earth-live/
 - Sun and Moon positions computed from the clock, so the day/night line is accurate
 - About 15,000 active satellites propagated live in the browser (SGP4) from CelesTrak orbital elements, with the ISS orbit drawn in
 - Both space stations, the ISS and China's Tiangong, each with its orbit, a card and the ships at it; ships flying free are labelled, with their distance to the station they share an orbit with. Orbits are read in CelesTrak's CSV format, because the old three-line format has nothing catalogued since July 2026
+- Rocket launches of the last two days and the coming week: a mark on each pad, a card with times and results, and after liftoff the climb and each booster's way back to its landing place. Pads, times, results and landing sites are real (Launch Library 2); nobody publishes the flown path, so the path is simulated and labelled so. Its direction is taken from the payload's own orbit once that is catalogued, and before that from the kind of orbit where that fixes it; otherwise only the pad is marked
 - Real clouds, one picture an hour for the last day (NOAA GMGSI infrared, five geostationary satellites), so the 24-hour replay shows storms turning and growing as they did. Between two pictures, and from the newest one up to now, the clouds are carried along NOAA GFS winds (simulated, and labelled so on screen). Towards the poles, which those satellites do not see, and wherever the hourly pictures are missing, the clouds are NASA VIIRS (NOAA-20) daily photos carried on the same winds
 - USGS earthquakes with simulated seismic waves
 - Aurora curtains driven by the NOAA OVATION forecast and Kp index
@@ -210,6 +211,7 @@ The libraries in `web/lib` are copies, so the page needs no build step and no pa
 
 - Imagery and clouds: NASA (VIIRS on NOAA-20 via GIBS, Blue Marble)
 - Hourly clouds: NOAA GMGSI, the global mosaic of geostationary satellite imagery, through the NOAA Open Data Dissemination program (NOAA does not endorse this project)
+- Launches: Launch Library 2 by The Space Devs
 - Orbits: CelesTrak
 - Earthquakes and shaking maps (ShakeMap intensity contours): USGS
 - Place lookup: OpenStreetMap Nominatim (data © OpenStreetMap contributors), Open-Meteo geocoding (GeoNames)

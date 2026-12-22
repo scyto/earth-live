@@ -16,7 +16,7 @@ export const stationRings = [LIGHT ? 0xc76a00 : 0xffd479, LIGHT ? 0xb8321a : 0xf
 });
 export const worker = new Worker('sat-worker.js', { type: 'module' });
 worker.onmessage = e => {
-  const m = e.data;
+  const m = e.data; if (m.planes) return;   // for the launches layer
   if (m.init) {
     satNames = m.names; satKinds = m.kinds; stationIdx = m.stations; craft = m.craft; satN = m.n;
     const g = new THREE.BufferGeometry();

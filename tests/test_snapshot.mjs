@@ -11,6 +11,7 @@ const RAW = {
   kp: [['time_tag', 'Kp'], ['2026-01-01 00:00:00', '3.33']],
   wind: [{ proton_speed: '455', time_tag: 't' }],
   gdacs: { features: [{ geometry: { type: 'Point', coordinates: [1, 2] }, properties: { eventtype: 'FL', name: 'Flood', alertlevel: 'Green' } }] },
+  launches: { results: [{ id: 'x', name: 'Rocket | Payload', net: '2026-05-31T10:00:00Z', status: { abbrev: 'Success' }, pad: { name: 'P', latitude: 28.5, longitude: -80.5, location: { name: 'Cape, USA' } } }] },
   tle,
 };
 const old = { fetched: '2020-01-01T00:00:00Z', quakes: [[0, 0, 0, 1, 1, 'old', '', 0]], wind_gfs: 'kept', storms: [] };
@@ -22,7 +23,7 @@ test('every feed answers: a complete new snapshot, other keys kept', async () =>
   assert.deepEqual(live.quakes[0], [10, 20, 30, 5, 1000, 'Somewhere', '', 0, 'a1', 1]);   // the page's 10-field row
   assert.equal(live.wind.proton_speed, 455); assert.equal(live.kp[0][1], 3.33); assert.equal(live.events.length, 1);
   assert.equal(live.aurora.grid.length, 360 * 181); assert.equal(live.wind_gfs, 'kept');
-  assert.equal(t, tle); assert.ok(Object.values(report).every(r => r === 'ok'));
+  assert.equal(live.launches.length, 1); assert.equal(t, tle); assert.ok(Object.values(report).every(r => r === 'ok'));
 });
 for (const down of LIVE_FEEDS) test(`${down} does not answer: the data and its time stay, only the orbit time moves`, async () => {
   const { live, fresh, tle: t, report } = await buildSnapshot(old, async n => { if (n === down) throw new Error('HTTP 503'); return RAW[n]; }, now);

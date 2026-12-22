@@ -4,11 +4,11 @@ import './lib/satellite.min.js';
 import { STATIONS, craftName, parseOrbits } from './orbits.js';
 const satellite = globalThis.satellite;
 const BERTHED = 30;   // km: a ship this close to a station is at it. Its orbit is measured apart from the station's, so the two never agree exactly
-let recs = [], stations = [], craft = [];   // stations: index of each one's main module, or -1. craft: { i, name }
+let recs = [], launch = new Map(), stations = [], craft = [];   // stations: index of each one's main module, or -1. craft: { i, name }
 
 function parse(text) {
-  const names = [], kinds = []; stations = STATIONS.map(() => -1); craft = []; recs = [];
-  for (const { name: n, id, l1, l2 } of parseOrbits(text)) {
+  const names = [], kinds = []; stations = STATIONS.map(() => -1); craft = []; recs = []; launch = new Map();
+  for (const { name: n, id, launch: from, l1, l2 } of parseOrbits(text)) {
     let rec;
     try { rec = satellite.twoline2satrec(l1, l2); } catch (e) { continue; }
     if (rec.error) continue;
@@ -18,6 +18,7 @@ function parse(text) {
     else if (/^ONEWEB/.test(n)) k = 2;
     else if (/^(GPS|NAVSTAR|GALILEO|GLONASS|BEIDOU|COSMOS 2[45]\d\d)/.test(n)) k = 4;
     if (st >= 0) { k = 3; stations[st] = recs.length; } else if (ship) { k = 5; craft.push({ i: recs.length, name: ship }); }
+    if (from && !launch.has(from)) launch.set(from, recs.length);
     recs.push(rec); names.push(n); kinds.push(k);
   }
   return { names, kinds };
@@ -37,8 +38,21 @@ function station(i, ms, gmst) {
   return s;
 }
 
+// The direction a launch left its pad in (degrees from north), from the orbit its payload ended up in: the orbit's plane at the
+// moment of launch passes through the pad. Null when it does not, which is so after large manoeuvres.
+function heading({ d, t, lat, lon }) {
+  const i = launch.get(d), pv = i !== undefined && at(i, new Date(t)); if (!pv) return null;
+  const f = satellite.eciToEcf(pv.position, satellite.gstime(new Date(t))), g = satellite.eciToEcf(pv.velocity, satellite.gstime(new Date(t))), D = Math.PI / 180;
+  const h = cross(f, g), r = [Math.cos(lat * D) * Math.cos(lon * D), Math.cos(lat * D) * Math.sin(lon * D), Math.sin(lat * D)];
+  if (Math.abs(h[0] * r[0] + h[1] * r[1] + h[2] * r[2]) > 0.12) return null;   // the pad is more than 7 degrees out of the plane
+  const v = [h[1] * r[2] - h[2] * r[1], h[2] * r[0] - h[0] * r[2], h[0] * r[1] - h[1] * r[0]], turn = 0.0596 * Math.cos(lat * D);   // the ground turns under the orbit at 6 % of its speed at the equator
+  const east = -Math.sin(lon * D) * v[0] + Math.cos(lon * D) * v[1] - turn, north = -Math.sin(lat * D) * (Math.cos(lon * D) * v[0] + Math.sin(lon * D) * v[1]) + Math.cos(lat * D) * v[2];
+  return (Math.atan2(east, north) / D + 360) % 360;
+}
+
 onmessage = e => {
   const m = e.data;
+  if (m.planes) { postMessage({ planes: m.planes.map(p => [p.d, heading(p)]).filter(p => p[1] !== null) }); return; }
   if (m.tle) {
     const r = parse(m.tle);
     postMessage({ init: true, n: recs.length, names: r.names, kinds: r.kinds, stations, craft });
